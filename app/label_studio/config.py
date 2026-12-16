@@ -42,24 +42,6 @@ def verify_label_studio_connection():
         st.error(f"Connection verification error: {str(e)}")
         return False
 
-def setup_minio_storage(bucket_name):
-    """Setup MinIO S3-compatible storage connection for Label Studio"""
-    if not bucket_name:
-        st.warning("No MinIO bucket name provided")
-        return None
-        
-    try:
-        storage_client = storage.Client()
-        bucket = storage_client.get_bucket(bucket_name)
-        return {
-            "bucket": bucket_name,
-            "prefix": "images",  # Changed from "upload" to "images" to match our structure
-            "regex": ".*\\.(jpg|jpeg|png|gif|bmp)$"  # More specific regex for images
-        }
-    except Exception as e:
-        st.error(f"GCS Error: {str(e)}")
-        return None
-
 def create_label_studio_project(project_name, class_names, bucket_name=None):
     """Create a Label Studio project with optional GCS storage"""
     try:

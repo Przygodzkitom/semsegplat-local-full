@@ -7,7 +7,6 @@ import numpy as np
 import cv2
 import json
 import time
-import boto3
 import threading
 from pathlib import Path
 
@@ -18,6 +17,7 @@ from models.config import ModelConfig
 from models.inference_single import Inferencer
 from models.utils.gpu_detector import detect_gpu, print_device_info
 from app.storage_manager import get_storage_manager
+from models.utils.s3_client import get_s3_client, get_bucket_name, iter_objects
 from app.label_studio.config import create_label_studio_project, sync_images_to_label_studio, get_project_images, push_images_to_label_studio
 from app.image_utils import process_uploaded_images, get_supported_formats, format_file_size, estimate_conversion_time, convert_to_png, detect_image_format
 from models.batch_analysis import analyze_single_image, create_analysis_overlay, aggregate_batch_results
@@ -138,19 +138,14 @@ st.divider()
 
 
 def _upload_worker(raw_files, image_prefix, progress):
-    """Background thread: convert images to PNG and upload to MinIO.
+    """Background thread: convert images to PNG and upload to S3 storage.
     Updates the shared progress dict — no Streamlit calls allowed here."""
     import io as _io
     from PIL import Image as _Image
 
     try:
-        s3 = boto3.client(
-            's3',
-            endpoint_url='http://minio:9000',
-            aws_access_key_id='minioadmin',
-            aws_secret_access_key='minioadmin123',
-            region_name='us-east-1',
-        )
+        s3 = get_s3_client()
+        bucket = get_bucket_name()
     except Exception as e:
         progress['errors'].append(f"Storage connection failed: {e}")
         progress['in_progress'] = False
@@ -185,7 +180,7 @@ def _upload_worker(raw_files, image_prefix, progress):
                     final_name = original_name
 
             unique = f"{batch_ts}_{i}_{final_name}"
-            s3.upload_fileobj(out, "segmentation-platform", f"{image_prefix}{unique}")
+            s3.upload_fileobj(out, bucket, f"{image_prefix}{unique}")
             progress['uploaded'].append(f"{image_prefix}{unique}")
         except Exception as e:
             progress['errors'].append(f"{original_name}: {str(e)}")
@@ -242,9 +237,9 @@ def main():
     if 'label_studio_project_id' not in st.session_state:
         load_project_config()
 
-    # Initialize MinIO manager and load existing images
+    # Initialize storage manager and load existing images
     if 'existing_images' not in st.session_state:
-        st.session_state.existing_images = load_existing_images("segmentation-platform")
+        st.session_state.existing_images = load_existing_images(get_bucket_name())
     
     # Annotation type is configured directly in Label Studio
     # No need for complex detection or display logic
@@ -409,7 +404,7 @@ def main():
         st.subheader("Create new Label Studio project")
 
         project_name = "semantic-segmentation"
-        project_description = "Automated semantic segmentation project with MinIO storage"
+        project_description = "Automated semantic segmentation project with S3 storage"
 
         # --- Annotation mode ---
         st.markdown("#### Annotation tool")
@@ -556,7 +551,7 @@ def main():
         st.markdown("<h1 style='text-align: center;'>TRAIN MODEL</h1>", unsafe_allow_html=True)
         
         # Define bucket name and use root bucket
-        bucket_name = "segmentation-platform"
+        bucket_name = get_bucket_name()
         selected_project = "root"
         annotation_prefix = "annotations/"
         
@@ -574,22 +569,14 @@ def main():
         # Check if there are any annotations to detect
         try:
             # Quick check for existing annotations
-            s3_client = boto3.client(
-                's3',
-                endpoint_url='http://minio:9000',
-                aws_access_key_id='minioadmin',
-                aws_secret_access_key='minioadmin123',
-                region_name='us-east-1'
-            )
-
-            response = s3_client.list_objects_v2(Bucket=bucket_name, Prefix=annotation_prefix)
-            has_annotations = 'Contents' in response and len([obj for obj in response['Contents'] if obj['Size'] > 0]) > 0
+            s3_client = get_s3_client()
+            has_annotations = any(obj['Size'] > 0 for obj in iter_objects(s3_client, bucket_name, annotation_prefix))
             
             if not has_annotations:
-                st.warning(" No annotations found in MinIO storage.")
+                st.warning(" No annotations found in storage.")
                 st.info(" To use the training section:")
                 st.info("1. First create a Label Studio project in the Annotate section")
-                st.info("2. Upload some images to MinIO")
+                st.info("2. Upload some images in the Upload section")
                 st.info("3. Create annotations in Label Studio")
                 st.info("4. Come back here to detect classes and train")
                 st.stop()
@@ -869,8 +856,8 @@ def main():
     elif st.session_state.current_step == "inference":
         st.markdown("<h1 style='text-align: center;'>EVALUATE MODEL</h1>", unsafe_allow_html=True)
         
-        # Define bucket name for MinIO access
-        bucket_name = "segmentation-platform"
+        # Bucket used for image and annotation storage
+        bucket_name = get_bucket_name()
         
         # List available models first
         checkpoints_dir = "models/checkpoints"
@@ -1048,13 +1035,13 @@ def main():
         if st.button(" Run Batch Evaluation on Label Studio Data", use_container_width=True):
                 with st.spinner("Running batch evaluation on Label Studio annotations..."):
                     try:
-                        from models.inference_batch import batch_evaluate_with_minio_annotations
+                        from models.inference_batch import batch_evaluate_from_labelstudio_db
                         
-                        # Run batch evaluation directly from MinIO annotations
+                        # Run batch evaluation from Label Studio annotations (images read from storage)
                         print("=" * 60)
-                        print(" RUNNING BATCH EVALUATION FROM MINIO ANNOTATIONS")
+                        print(" RUNNING BATCH EVALUATION FROM LABEL STUDIO ANNOTATIONS")
                         print("=" * 60)
-                        results = batch_evaluate_with_minio_annotations(
+                        results = batch_evaluate_from_labelstudio_db(
                             bucket_name=bucket_name,
                             model_path=model_path,
                             num_classes=num_classes,
@@ -1109,11 +1096,11 @@ def main():
                                         cols[2].metric("F1-Score", f"{metrics['f1']:.4f}")
                         else:
                             st.warning("No data found for evaluation")
-                            st.info("Make sure you have Label Studio annotations in your MinIO bucket.")
+                            st.info("Make sure you have Label Studio annotations in your storage bucket.")
                             
                     except Exception as e:
                         st.error(f"Error during batch evaluation: {str(e)}")
-                        st.info("Make sure you have Label Studio annotations in your MinIO bucket.")
+                        st.info("Make sure you have Label Studio annotations in your storage bucket.")
 
         # Cache the image processing
         @st.cache_data

@@ -17,9 +17,9 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 | Component | Version | License | Notes |
 |-----------|---------|---------|-------|
 | [Label Studio](https://github.com/HumanSignal/label-studio) | 1.20.0 | Apache 2.0 | Annotation platform, run as a Docker service |
-| [MinIO](https://github.com/minio/minio) | RELEASE.2025-09-07T16-13-09Z | GNU AGPL v3.0 | S3-compatible object storage, run as a Docker service |
+| [Versity S3 Gateway](https://github.com/versity/versitygw) | v1.12.0 | Apache 2.0 | S3-compatible object storage, run as a Docker service |
 
-**Note on MinIO:** The MinIO server is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). This project uses MinIO exclusively as an external service via Docker — its code is neither linked into nor distributed with this project. As a result, the AGPL copyleft requirements do not extend to this project's source code. Interaction with MinIO is performed through the `boto3`/`botocore` libraries (Apache 2.0).
+**Note on the storage service:** The Versity S3 Gateway is used as an external service via Docker — its code is neither linked into nor distributed with this project. Interaction with it is performed through the `boto3`/`botocore` libraries (Apache 2.0).
 
 ---
 
@@ -29,7 +29,7 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 |---------|---------|-------|
 | [streamlit](https://github.com/streamlit/streamlit) | Apache 2.0 | Web UI framework |
 | [label-studio-sdk](https://github.com/HumanSignal/label-studio-sdk) | Apache 2.0 | Label Studio Python client |
-| [boto3](https://github.com/boto/boto3) | Apache 2.0 | AWS/MinIO S3 client |
+| [boto3](https://github.com/boto/boto3) | Apache 2.0 | S3 client |
 | [botocore](https://github.com/boto/botocore) | Apache 2.0 | Core AWS client library |
 | [google-cloud-storage](https://github.com/googleapis/python-storage) | Apache 2.0 | Google Cloud Storage client |
 | [requests](https://github.com/psf/requests) | Apache 2.0 | HTTP library |
@@ -49,4 +49,4 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 
 ### License Compatibility
 
-All Python dependencies use permissive licenses (Apache 2.0, BSD, MIT, PSF, HPND) that are fully compatible with Apache 2.0. The MinIO server (AGPL v3.0) is used only as an isolated external service and does not affect this project's licensing.
+All Python dependencies use permissive licenses (Apache 2.0, BSD, MIT, PSF, HPND) that are fully compatible with Apache 2.0. The Docker services (Label Studio, Versity S3 Gateway) are Apache 2.0 licensed and run as isolated external services.

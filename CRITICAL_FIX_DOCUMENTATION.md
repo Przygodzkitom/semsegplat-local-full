@@ -14,7 +14,7 @@
 When configuring Label Studio export storage for annotations, using `annotations/` (with trailing slash) causes:
 - ❌ **"S3 endpoint domain: ." error** when trying to save annotations
 - ❌ **Export storage appears "not found"** during project configuration
-- ❌ **Annotations cannot be saved** to MinIO storage
+- ❌ **Annotations cannot be saved** to S3 storage
 - ❌ **New classes not detected** in Streamlit Train panel
 
 ## **✅ The Solution**
@@ -36,12 +36,12 @@ When configuring Label Studio export storage for annotations, using `annotations
 ## **💡 Why This Happens**
 
 ### **Source Storage (Images) - `images/` works fine:**
-- **Purpose**: Import/read images from MinIO
+- **Purpose**: Import/read images from S3 storage
 - **Operation**: READ operations only
 - **Trailing slash**: Doesn't break read operations
 
 ### **Export Storage (Annotations) - `annotations/` breaks:**
-- **Purpose**: Export/write annotations to MinIO
+- **Purpose**: Export/write annotations to S3 storage
 - **Operation**: WRITE operations
 - **Trailing slash**: Breaks write operations due to endpoint parsing
 
@@ -57,16 +57,16 @@ When Label Studio tries to **write** annotations:
 
 ## **🏗️ Complete Setup Process**
 
-### **1. MinIO Setup**
-- Create bucket: `segmentation-platform`
-- Create folders: `images` and `annotations` (NO trailing slashes)
-- Use credentials: `minioadmin` / `minioadmin123`
+### **1. S3 Storage Setup**
+- Bucket `segmentation-platform` is created automatically by the app
+- Objects live under the `images/` and `annotations/` key prefixes
+- Credentials come from `S3_ACCESS_KEY` / `S3_SECRET_KEY` (defaults: `s3admin` / `s3admin-secret`)
 
 ### **2. Label Studio Configuration**
 - **Source Storage**: `prefix: "images/"` (trailing slash OK for reads)
 - **Export Storage**: `prefix: "annotations"` (NO trailing slash for writes)
-- **S3 Endpoint**: `http://minio:9000`
-- **Force Path Style**: `true` (for MinIO compatibility)
+- **S3 Endpoint**: `http://s3:9000`
+- **Force Path Style**: `true` (the local S3 gateway only supports path-style URLs)
 
 ### **3. Project Export Settings**
 - Enable annotation export: `true`
@@ -95,7 +95,7 @@ storage_data = {
     "title": "Annotations Export Storage",
     "bucket": "segmentation-platform",
     "prefix": "annotations",  # NO trailing slash!
-    "s3_endpoint": "http://minio:9000",
+    "s3_endpoint": "http://s3:9000",
     "force_path_style": True,
     # ... other fields
 }
@@ -109,7 +109,7 @@ storage_data = {
     "title": "Images Storage",
     "bucket": "segmentation-platform",
     "prefix": "images/",  # Trailing slash OK for reads
-    "s3_endpoint": "http://minio:9000",
+    "s3_endpoint": "http://s3:9000",
     # ... other fields
 }
 ```
@@ -119,7 +119,7 @@ storage_data = {
 ## **🚨 Common Mistakes to Avoid**
 
 1. ❌ **Using `annotations/`** in export storage prefix
-2. ❌ **Missing `force_path_style: True`** for MinIO
+2. ❌ **Missing `force_path_style: True`** for the local S3 gateway
 3. ❌ **Incorrect S3 endpoint format**
 4. ❌ **Not configuring project export settings**
 
@@ -138,7 +138,7 @@ After setup, verify:
 ## **📚 Related Documentation**
 
 - **Label Studio API**: `/api/storages/export/s3`
-- **MinIO S3 Compatibility**: Path-style URLs
+- **Local S3 gateway**: Path-style URLs
 - **Docker Compose**: Volume mounts for persistence
 - **Streamlit**: Session state management
 
@@ -159,7 +159,7 @@ After setup, verify:
 ### **Annotations Not Saving**
 - ✅ Verify export storage prefix format
 - ✅ Check project export settings
-- ✅ Confirm MinIO permissions
+- ✅ Confirm S3 storage credentials
 
 ---
 
@@ -178,7 +178,7 @@ When everything works correctly:
 
 1. **Always test annotation saving** after setup
 2. **Check prefix formats** carefully (slashes matter!)
-3. **Use `force_path_style: True`** for MinIO
+3. **Use `force_path_style: True`** for the local S3 gateway
 4. **Verify project export configuration** is complete
 5. **Test the complete workflow** end-to-end
 

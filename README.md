@@ -1,6 +1,6 @@
 # Semantic Segmentation Platform
 
-A platform for semantic segmentation: annotate images in Label Studio, store data in MinIO, train U-Net models with PyTorch, and run inference — all through a Streamlit UI.
+A platform for semantic segmentation: annotate images in Label Studio, store data in S3-compatible storage, train U-Net models with PyTorch, and run inference — all through a Streamlit UI.
 
 ## Overview
 
@@ -8,7 +8,7 @@ A platform for semantic segmentation: annotate images in Label Studio, store dat
 |---|---|---|
 | Streamlit | UI, training, inference | 8501 |
 | Label Studio | Image annotation | 8080 |
-| MinIO | S3-compatible storage | 9000 / 9001 |
+| S3 storage ([Versity S3 Gateway](https://github.com/versity/versitygw)) | S3-compatible storage | 9000 |
 
 ## Getting Started
 
@@ -51,17 +51,16 @@ On the first run Docker pulls all images (~5–7 GB, one time only).
 |---|---|---|
 | Streamlit | http://localhost:8501 | none |
 | Label Studio | http://localhost:8080 | admin@example.com / admin |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin123 |
 
 ## Usage
 
 ### 1. Upload Images
 
-Use the Streamlit UI at http://localhost:8501. Images are stored in MinIO under the `images/` prefix.
+Use the Streamlit UI at http://localhost:8501. Images are stored in the S3 bucket under the `images/` prefix — on disk they appear as plain files in `./s3-data/buckets/segmentation-platform/images/`.
 
 ### 2. Annotate Images
 
-Open Label Studio from the Streamlit sidebar. Create polygon or brush segmentation masks. Annotations are saved automatically to MinIO.
+Open Label Studio from the Streamlit sidebar. Create polygon or brush segmentation masks. Annotations are saved automatically to S3 storage (`annotations/` in the bucket).
 
 ### 3. Train a Model
 
@@ -78,14 +77,14 @@ All data lives on your machine via Docker bind mounts and survives container res
 | Data | Host path | Contents |
 |---|---|---|
 | Label Studio | `./label-studio-data/` | database, project config, user settings |
-| MinIO | `./minio-data/` | images, annotations, model artifacts |
+| S3 storage | `./s3-data/` | images and annotations as plain files (`buckets/`), plus S3 metadata (`meta/`) |
 | Model checkpoints | `./models/checkpoints/` | trained `.pth` files and configs |
 
 ### Backup
 
 ```bash
 tar -czf semseg-backup-$(date +%Y%m%d).tar.gz \
-  minio-data/ \
+  s3-data/ \
   label-studio-data/ \
   models/checkpoints/
 ```
@@ -115,7 +114,7 @@ See [CRITICAL_FIX_DOCUMENTATION.md](CRITICAL_FIX_DOCUMENTATION.md) for full deta
 |---|---|
 | Label Studio projects not persisting | Verify `label-studio-data/` exists and is writable |
 | Label Studio blank page or 502 | Database still initialising — wait 60 s and refresh |
-| MinIO connection error | Wait 30 s after startup; check `docker compose logs minio` |
+| Storage connection error | Check `docker compose ps` shows `s3` as healthy; see `docker compose logs s3` |
 | Model loading error | Verify checkpoint exists; check class config matches training |
 | Training failure | Check GPU availability and annotation format |
 | Port conflict | Edit the left-hand port in `docker-compose.yml` (e.g. `"8502:8501"`) |
@@ -127,21 +126,19 @@ See [CRITICAL_FIX_DOCUMENTATION.md](CRITICAL_FIX_DOCUMENTATION.md) for full deta
 docker compose ps                    # check service status
 docker compose logs semseg-app      # Streamlit + training
 docker compose logs label-studio    # annotation tool
-docker compose logs minio           # storage
+docker compose logs s3              # storage
 ```
 
 ### Reset options
 
 ```bash
-# Reset only Label Studio (preserves MinIO and model data)
+# Reset only Label Studio (preserves S3 storage and model data)
 docker compose stop label-studio
 docker compose rm -f label-studio
 docker compose up -d label-studio
 
-# Reset only MinIO (preserves Label Studio and model data)
-docker compose stop minio
-docker compose rm -f minio
-docker compose up -d minio
+# Restart only the storage service (data in ./s3-data is kept)
+docker compose restart s3
 ```
 
 ## Documentation
@@ -161,8 +158,7 @@ This section is for contributors who have cloned the repository.
 semsegplat-full_local_version/
 ├── app/                     # Streamlit application
 │   ├── main.py              # main interface
-│   ├── storage_manager.py   # MinIO integration
-│   └── config_manager.py    # configuration
+│   ├── storage_manager.py   # S3 storage integration
 ├── models/                  # ML models
 │   ├── training.py          # training script
 │   ├── inference.py         # evaluation
@@ -212,14 +208,19 @@ This platform is designed for **local use only**. If you intend to host it on a 
 
 ### Default credentials are public
 
-The default credentials for MinIO and Label Studio are hardcoded in `docker-compose.yml` and visible in this public repository:
+The default credentials for S3 storage and Label Studio are set in `docker-compose.yml` and visible in this public repository:
 
 | Service | Default username | Default password |
 |---|---|---|
-| MinIO | `minioadmin` | `minioadmin123` |
+| S3 storage | `s3admin` | `s3admin-secret` |
 | Label Studio | `admin@example.com` | `admin` |
 
-Anyone who has read this repository knows these values. Before exposing the platform to a network, change all credentials in `docker-compose.yml` to strong unique values.
+Anyone who has read this repository knows these values. Before exposing the platform to a network, change all credentials to strong unique values. The S3 credentials can be set without editing `docker-compose.yml` by creating a `.env` file next to it:
+
+```
+S3_ACCESS_KEY=<your access key>
+S3_SECRET_KEY=<your secret key>
+```
 
 ### Port binding
 
@@ -235,8 +236,7 @@ If hosted on a server, the following ports must be firewalled or placed behind a
 |---|---|
 | 8501 | Streamlit UI |
 | 8080 | Label Studio |
-| 9000 | MinIO S3 API |
-| 9001 | MinIO admin console |
+| 9000 | S3 storage API |
 
 ### Model checkpoints from untrusted sources
 
@@ -249,7 +249,7 @@ MIT — see [LICENSE.md](LICENSE.md).
 ## Acknowledgments
 
 - [Label Studio](https://labelstud.io/) — annotation
-- [MinIO](https://min.io/) — object storage
+- [Versity S3 Gateway](https://github.com/versity/versitygw) — S3-compatible object storage
 - [PyTorch](https://pytorch.org/) — deep learning
 - [Streamlit](https://streamlit.io/) — web interface
 - [U-Net](https://arxiv.org/abs/1505.04597) — model architecture

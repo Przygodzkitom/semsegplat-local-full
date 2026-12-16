@@ -9,7 +9,7 @@ echo "=========================================================="
 # Create required directories if they don't exist
 echo "📁 Ensuring directory structure..."
 mkdir -p label-studio-data
-mkdir -p minio-data
+mkdir -p s3-data/buckets s3-data/meta
 mkdir -p models/checkpoints
 
 # On Linux with Docker Engine (not Docker Desktop), bind-mounted directories

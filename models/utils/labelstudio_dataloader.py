@@ -839,18 +839,18 @@ class LabelStudioGCSDatasetNumeric(Dataset):
         return image, mask
 
 
-class LabelStudioMinIODatasetNumeric(Dataset):
+class LabelStudioS3DatasetNumeric(Dataset):
     """
-    MinIO-based dataset for Label Studio annotations with numeric file names
+    S3-based dataset for Label Studio annotations with numeric file names
     """
     
     def __init__(self, bucket_name, img_prefix="images/", annotation_prefix="annotations/", 
                  transform=None, multilabel=False, class_names=None):
         """
-        Initialize MinIO-based dataset
+        Initialize S3-based dataset
         
         Args:
-            bucket_name: MinIO bucket name
+            bucket_name: S3 bucket name
             img_prefix: Prefix for images in the bucket
             annotation_prefix: Prefix for annotations in the bucket
             transform: Albumentations transform
@@ -864,21 +864,8 @@ class LabelStudioMinIODatasetNumeric(Dataset):
         self.multilabel = multilabel
         self.class_names = class_names or ["Background"]
         
-        # MinIO configuration
-        import os
-        self.endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-        self.access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-        self.secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-        
-        # Initialize MinIO client
-        import boto3
-        self.s3_client = boto3.client(
-            's3',
-            endpoint_url=self.endpoint_url,
-            aws_access_key_id=self.access_key,
-            aws_secret_access_key=self.secret_key,
-            region_name='us-east-1'
-        )
+        from models.utils.s3_client import get_s3_client
+        self.s3_client = get_s3_client()
         
         # Load image-annotation pairs
         self.image_annotation_pairs = self._load_image_annotation_pairs()
@@ -889,21 +876,19 @@ class LabelStudioMinIODatasetNumeric(Dataset):
         print(f"✅ Loaded {len(self.image_annotation_pairs)} image-annotation pairs")
     
     def _load_image_annotation_pairs(self):
-        """Load image-annotation pairs from MinIO"""
+        """Load image-annotation pairs from S3 storage"""
         pairs = []
         
         try:
-            # Get all annotation files
-            response = self.s3_client.list_objects_v2(
-                Bucket=self.bucket_name,
-                Prefix=self.annotation_prefix
-            )
+            # Get all annotation files (paginated, so >1000 annotations are not truncated)
+            from models.utils.s3_client import iter_objects
+            objects = list(iter_objects(self.s3_client, self.bucket_name, self.annotation_prefix))
             
-            if 'Contents' not in response:
+            if not objects:
                 print(f"No annotations found in {self.annotation_prefix}")
                 return pairs
             
-            for obj in response['Contents']:
+            for obj in objects:
                 # Skip directory placeholders and only accept actual files
                 if obj['Key'].endswith('/') or obj['Size'] == 0:
                     continue
@@ -913,7 +898,7 @@ class LabelStudioMinIODatasetNumeric(Dataset):
                     annotation_key = obj['Key']
                     
                     # Load annotation to get image path
-                    annotation_data = self._load_annotation_from_minio(annotation_key)
+                    annotation_data = self._load_annotation_from_s3(annotation_key)
                     if annotation_data and 'task' in annotation_data:
                         task_data = annotation_data['task'].get('data', {})
                         image_path = task_data.get('image', '')
@@ -937,8 +922,8 @@ class LabelStudioMinIODatasetNumeric(Dataset):
             print(f"Error loading image-annotation pairs: {e}")
             return pairs
     
-    def _load_image_from_minio(self, image_key):
-        """Load image from MinIO"""
+    def _load_image_from_s3(self, image_key):
+        """Load image from S3 storage"""
         try:
             import cv2
             import numpy as np
@@ -959,11 +944,11 @@ class LabelStudioMinIODatasetNumeric(Dataset):
             return image
             
         except Exception as e:
-            print(f"Error loading image from MinIO {image_key}: {e}")
+            print(f"Error loading image {image_key}: {e}")
             return None
     
-    def _load_annotation_from_minio(self, annotation_key):
-        """Load annotation from MinIO"""
+    def _load_annotation_from_s3(self, annotation_key):
+        """Load annotation JSON from S3 storage"""
         try:
             import json
             
@@ -972,7 +957,7 @@ class LabelStudioMinIODatasetNumeric(Dataset):
             return json.loads(annotation_data)
             
         except Exception as e:
-            print(f"Error loading annotation from MinIO {annotation_key}: {e}")
+            print(f"Error loading annotation {annotation_key}: {e}")
             return None
     
     def _parse_labelstudio_annotation(self, annotation_data):
@@ -1051,13 +1036,13 @@ class LabelStudioMinIODatasetNumeric(Dataset):
     def __getitem__(self, idx):
         img_key, annotation_key = self.image_annotation_pairs[idx]
         
-        # Load image from MinIO
-        image = self._load_image_from_minio(img_key)
+        # Load image from S3 storage
+        image = self._load_image_from_s3(img_key)
         if image is None:
             raise ValueError(f"Could not load image: {img_key}")
         
-        # Load and parse annotation from MinIO
-        annotation_data = self._load_annotation_from_minio(annotation_key)
+        # Load and parse annotation from S3 storage
+        annotation_data = self._load_annotation_from_s3(annotation_key)
         mask = self._parse_labelstudio_annotation(annotation_data)
         if mask is None:
             # Create empty mask at target size if no annotation

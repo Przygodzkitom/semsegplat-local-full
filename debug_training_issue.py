@@ -6,53 +6,42 @@ Debug script to identify why training fails silently after changing annotations
 import os
 import sys
 import json
-import boto3
-from botocore.exceptions import ClientError
 
-def check_minio_connection():
-    """Check MinIO connection and bucket access"""
-    print("🔍 Checking MinIO connection...")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from models.utils.s3_client import get_s3_settings, get_s3_client, iter_objects
+
+def check_s3_connection():
+    """Check S3 storage connection and bucket access"""
+    settings = get_s3_settings()
+    print(f"🔍 Checking S3 storage connection at {settings.endpoint}...")
     
     try:
-        endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-        access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-        secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-        
-        s3_client = boto3.client(
-            's3',
-            endpoint_url=endpoint_url,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name='us-east-1'
-        )
+        s3_client = get_s3_client(settings)
         
         # Test connection
         s3_client.list_buckets()
-        print("✅ MinIO connection successful")
+        print("✅ S3 storage connection successful")
         
         return s3_client
     except Exception as e:
-        print(f"❌ MinIO connection failed: {e}")
+        print(f"❌ S3 storage connection failed: {e}")
         return None
 
 def check_annotations(s3_client, bucket_name="segmentation-platform", annotation_prefix="annotations"):
-    """Check annotation files in MinIO"""
+    """Check annotation files in S3 storage"""
     print(f"🔍 Checking annotations in bucket '{bucket_name}' with prefix '{annotation_prefix}'...")
     
     try:
-        response = s3_client.list_objects_v2(
-            Bucket=bucket_name,
-            Prefix=annotation_prefix
-        )
+        objects = list(iter_objects(s3_client, bucket_name, annotation_prefix))
         
-        if 'Contents' not in response:
+        if not objects:
             print(f"❌ No annotations found with prefix '{annotation_prefix}'")
             return False
         
-        print(f"✅ Found {len(response['Contents'])} annotation files")
+        print(f"✅ Found {len(objects)} annotation files")
         
         # Check first few annotation files
-        for i, obj in enumerate(response['Contents'][:5]):
+        for i, obj in enumerate(objects[:5]):
             print(f"  📄 {obj['Key']} (size: {obj['Size']} bytes)")
             
             if obj['Size'] == 0:
@@ -145,10 +134,10 @@ def main():
     print("🔍 TRAINING SILENT FAILURE DIAGNOSTIC")
     print("=" * 60)
     
-    # Check MinIO connection
-    s3_client = check_minio_connection()
+    # Check S3 storage connection
+    s3_client = check_s3_connection()
     if not s3_client:
-        print("❌ Cannot proceed without MinIO connection")
+        print("❌ Cannot proceed without S3 storage connection")
         return
     
     # Check annotations
@@ -163,14 +152,14 @@ def main():
     print("\n" + "=" * 60)
     print("📊 DIAGNOSTIC SUMMARY")
     print("=" * 60)
-    print(f"MinIO Connection: {'✅ OK' if s3_client else '❌ FAILED'}")
+    print(f"S3 Storage Connection: {'✅ OK' if s3_client else '❌ FAILED'}")
     print(f"Annotations: {'✅ OK' if annotations_ok else '❌ FAILED'}")
     print(f"Class Config: {'✅ OK' if config_ok else '❌ FAILED'}")
     print(f"Type Detection: {'✅ OK' if detection_ok else '❌ FAILED'}")
     
     if not annotations_ok:
         print("\n🚨 LIKELY ISSUE: Annotation files are missing or empty")
-        print("   → Check if Label Studio properly exported annotations to MinIO")
+        print("   → Check if Label Studio properly exported annotations to S3 storage")
         print("   → Verify the annotation prefix in Label Studio settings")
     elif not detection_ok:
         print("\n🚨 LIKELY ISSUE: Annotation type detection is failing")

@@ -334,32 +334,18 @@ class TrainingService:
 
         print("🔍 Creating test split from annotated images...")
         try:
-            import boto3
             import random
+            from models.utils.s3_client import get_s3_client, iter_objects
 
-            endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-            access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-            secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
+            s3_client = get_s3_client()
+            objects = list(iter_objects(s3_client, self.bucket_name, self.annotation_prefix))
 
-            s3_client = boto3.client(
-                's3',
-                endpoint_url=endpoint_url,
-                aws_access_key_id=access_key,
-                aws_secret_access_key=secret_key,
-                region_name='us-east-1'
-            )
-
-            response = s3_client.list_objects_v2(
-                Bucket=self.bucket_name,
-                Prefix=self.annotation_prefix
-            )
-
-            if 'Contents' not in response:
+            if not objects:
                 print("⚠️ No annotations found, skipping test split creation")
                 return None
 
             image_keys = []
-            for obj in response['Contents']:
+            for obj in objects:
                 if obj['Key'].endswith('/') or obj['Size'] == 0:
                     continue
                 if '.' not in obj['Key'].split('/')[-1]:

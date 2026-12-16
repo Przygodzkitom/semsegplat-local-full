@@ -145,8 +145,8 @@ cython_debug/
 label-studio-data/
 label-studio-data-*/
 
-# MinIO data (contains uploaded images and annotations)
-minio-data/
+# S3 storage data (contains uploaded images and annotations)
+s3-data/
 
 # Model checkpoints and saved models
 models/checkpoints/*.pth

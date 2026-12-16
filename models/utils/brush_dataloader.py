@@ -12,9 +12,9 @@ import json
 import hashlib
 from torch.utils.data import Dataset
 from PIL import Image, ImageDraw
-import boto3
-from botocore.exceptions import ClientError
 from label_studio_sdk.converter.brush import decode_rle
+
+from models.utils.s3_client import get_s3_client, iter_objects
 
 # Local directory to cache converted images and masks
 CACHE_DIR = os.path.join(os.path.dirname(__file__), '..', 'brush_cache')
@@ -26,7 +26,7 @@ CACHE_VERSION = "4"
 class BrushDataset(Dataset):
     """
     Brush dataset that caches images and decoded masks as local PNG files.
-    First run: fetches from MinIO, decodes RLE, saves PNGs.
+    First run: fetches from S3 storage, decodes RLE, saves PNGs.
     Subsequent runs: loads directly from disk.
     """
 
@@ -39,18 +39,7 @@ class BrushDataset(Dataset):
         self.multilabel = multilabel
         self.class_names = class_names or ["Object"]
 
-        # MinIO configuration
-        self.endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-        self.access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-        self.secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-
-        self.s3_client = boto3.client(
-            's3',
-            endpoint_url=self.endpoint_url,
-            aws_access_key_id=self.access_key,
-            aws_secret_access_key=self.secret_key,
-            region_name='us-east-1'
-        )
+        self.s3_client = get_s3_client()
 
         # Set up local cache directory
         self.cache_dir = os.path.abspath(CACHE_DIR)
@@ -85,25 +74,23 @@ class BrushDataset(Dataset):
         print(f"Dataset ready: {len(self.samples)} samples (cached in {self.cache_dir})")
 
     # ------------------------------------------------------------------
-    # MinIO loading (only used during cache preparation)
+    # S3 loading (only used during cache preparation)
     # ------------------------------------------------------------------
 
     def _load_image_annotation_pairs(self):
         pairs = []
         try:
-            response = self.s3_client.list_objects_v2(
-                Bucket=self.bucket_name, Prefix=self.annotation_prefix
-            )
-            if 'Contents' not in response:
+            objects = list(iter_objects(self.s3_client, self.bucket_name, self.annotation_prefix))
+            if not objects:
                 print(f"No annotations found in {self.annotation_prefix}")
                 return pairs
 
-            for obj in response['Contents']:
+            for obj in objects:
                 if obj['Key'].endswith('/') or obj['Size'] == 0:
                     continue
                 if '.' not in obj['Key'].split('/')[-1]:
                     annotation_key = obj['Key']
-                    annotation_data = self._load_annotation_from_minio(annotation_key)
+                    annotation_data = self._load_annotation(annotation_key)
                     if annotation_data and 'task' in annotation_data:
                         task_data = annotation_data['task'].get('data', {})
                         image_path = task_data.get('image', '')
@@ -118,7 +105,7 @@ class BrushDataset(Dataset):
             print(f"Error loading image-annotation pairs: {e}")
         return pairs
 
-    def _load_annotation_from_minio(self, annotation_key):
+    def _load_annotation(self, annotation_key):
         try:
             response = self.s3_client.get_object(Bucket=self.bucket_name, Key=annotation_key)
             return json.loads(response['Body'].read().decode('utf-8'))
@@ -126,7 +113,7 @@ class BrushDataset(Dataset):
             print(f"Error loading annotation {annotation_key}: {e}")
             return None
 
-    def _load_image_from_minio(self, image_key):
+    def _load_image(self, image_key):
         try:
             response = self.s3_client.get_object(Bucket=self.bucket_name, Key=image_key)
             nparr = np.frombuffer(response['Body'].read(), np.uint8)
@@ -179,14 +166,14 @@ class BrushDataset(Dataset):
                 continue
 
             # Download and convert
-            image = self._load_image_from_minio(image_key)
+            image = self._load_image(image_key)
             if image is None:
                 print(f"Skipping {image_key}: could not load image")
                 continue
 
             image = cv2.resize(image, (512, 512))
 
-            annotation_data = self._load_annotation_from_minio(annotation_key)
+            annotation_data = self._load_annotation(annotation_key)
             mask = self._parse_brush_annotation(annotation_data)
             if mask is None:
                 mask = np.zeros((512, 512), dtype=np.uint8)

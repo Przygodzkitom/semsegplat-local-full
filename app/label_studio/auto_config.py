@@ -4,11 +4,11 @@ import json
 import time
 import streamlit as st
 from typing import Dict, List, Optional, Tuple
-import boto3
-from botocore.exceptions import ClientError
+
+from models.utils.s3_client import get_s3_settings, get_s3_client, ensure_bucket, iter_objects
 
 class LabelStudioAutoConfig:
-    """Automatic configuration for Label Studio projects with MinIO storage"""
+    """Automatic configuration for Label Studio projects with S3 storage"""
 
     def __init__(self, base_url: str = None):
         # Use container name when running in Docker, localhost when running locally
@@ -25,11 +25,13 @@ class LabelStudioAutoConfig:
 
         self.session = requests.Session()
 
-        # MinIO configuration
-        self.minio_endpoint = os.getenv("MINIO_ENDPOINT", "http://minio:9000")
-        self.minio_access_key = os.getenv("MINIO_ACCESS_KEY", "minioadmin")
-        self.minio_secret_key = os.getenv("MINIO_SECRET_KEY", "minioadmin123")
-        self.minio_bucket = os.getenv("MINIO_BUCKET_NAME", "segmentation-platform")
+        # S3 storage configuration. The endpoint is handed to Label Studio as-is,
+        # so it must be reachable from the Label Studio container (http://s3:9000 in Docker).
+        s3 = get_s3_settings()
+        self.s3_endpoint = s3.endpoint
+        self.s3_access_key = s3.access_key
+        self.s3_secret_key = s3.secret_key
+        self.s3_bucket = s3.bucket
 
         # Label Studio credentials (match docker-compose defaults)
         self.username = os.getenv("LABEL_STUDIO_USERNAME", "admin@example.com")
@@ -197,14 +199,14 @@ class LabelStudioAutoConfig:
   </View>
 </View>"""
     
-    def configure_minio_storage(self, project_id: int) -> bool:
-        """Configure MinIO storage for the project"""
+    def configure_s3_storage(self, project_id: int) -> bool:
+        """Configure S3 import (images) and export (annotations) storage for the project"""
         if not self._ensure_valid_token():
             return False
         
         try:
-            # First, ensure MinIO bucket exists
-            if not self._ensure_minio_bucket():
+            # First, ensure the bucket exists
+            if not self._ensure_bucket():
                 return False
             
             # Configure source storage (images)
@@ -223,43 +225,23 @@ class LabelStudioAutoConfig:
             
             # Sync storage to import images
             if self._sync_storage(project_id, source_storage_id):
-                st.success("✅ MinIO storage configured and synced successfully!")
+                st.success("✅ Storage configured and synced successfully!")
                 return True
             else:
                 return False
                 
         except Exception as e:
-            st.error(f"Error configuring MinIO storage: {str(e)}")
+            st.error(f"Error configuring storage: {str(e)}")
             return False
 
-    def _ensure_minio_bucket(self) -> bool:
-        """Ensure MinIO bucket exists, create if it doesn't"""
+    def _ensure_bucket(self) -> bool:
+        """Ensure the S3 bucket exists, create it if it doesn't"""
         try:
-            s3_client = boto3.client(
-                's3',
-                endpoint_url=self.minio_endpoint,
-                aws_access_key_id=self.minio_access_key,
-                aws_secret_access_key=self.minio_secret_key,
-                region_name='us-east-1'
-            )
-            
-            # Check if bucket exists
-            try:
-                s3_client.head_bucket(Bucket=self.minio_bucket)
-                return True
-            except ClientError as e:
-                error_code = e.response['Error']['Code']
-                if error_code == '404':
-                    # Bucket doesn't exist, create it
-                    s3_client.create_bucket(Bucket=self.minio_bucket)
-                    st.info(f"📦 Created MinIO bucket: {self.minio_bucket}")
-                    return True
-                else:
-                    st.error(f"MinIO error: {str(e)}")
-                    return False
-                    
+            if ensure_bucket(get_s3_client(), self.s3_bucket):
+                st.info(f"📦 Created storage bucket: {self.s3_bucket}")
+            return True
         except Exception as e:
-            st.error(f"Error ensuring MinIO bucket: {str(e)}")
+            st.error(f"Error ensuring storage bucket '{self.s3_bucket}': {str(e)}")
             return False
     
     def _add_source_storage(self, project_id: int) -> Optional[int]:
@@ -269,12 +251,12 @@ class LabelStudioAutoConfig:
                 "project": project_id,
                 "storage_type": "s3",
                 "title": "Images Storage",
-                "bucket": self.minio_bucket,
+                "bucket": self.s3_bucket,
                 "prefix": "images/",
                 "region_name": "us-east-1",
-                "s3_endpoint": self.minio_endpoint,
-                "aws_access_key_id": self.minio_access_key,
-                "aws_secret_access_key": self.minio_secret_key,
+                "s3_endpoint": self.s3_endpoint,
+                "aws_access_key_id": self.s3_access_key,
+                "aws_secret_access_key": self.s3_secret_key,
                 "use_blob_urls": True,
                 "recursive_scan": True,
                 "treat_every_bucket_object_as_source_file": True,
@@ -297,12 +279,12 @@ class LabelStudioAutoConfig:
                 "project": project_id,
                 "storage_type": "s3",
                 "title": "Annotations Export Storage",
-                "bucket": self.minio_bucket,
+                "bucket": self.s3_bucket,
                 "prefix": "annotations",
-                "aws_access_key_id": self.minio_access_key,
-                "aws_secret_access_key": self.minio_secret_key,
+                "aws_access_key_id": self.s3_access_key,
+                "aws_secret_access_key": self.s3_secret_key,
                 "region_name": "us-east-1",
-                "s3_endpoint": self.minio_endpoint,
+                "s3_endpoint": self.s3_endpoint,
                 "can_delete_objects": False,
                 "use_blob_urls": False,
                 "recursive_scan": False,
@@ -326,13 +308,13 @@ class LabelStudioAutoConfig:
     def push_tasks(self, project_id: int, storage_keys: list) -> bool:
         """Push newly uploaded images as tasks directly to Label Studio via the API.
 
-        storage_keys: list of MinIO object keys, e.g. ['images/foo.png', 'images/bar.png']
+        storage_keys: list of S3 object keys, e.g. ['images/foo.png', 'images/bar.png']
         """
         if not self._ensure_valid_token():
             return False
 
         tasks = [
-            {"data": {"image": f"s3://{self.minio_bucket}/{key}"}, "project": project_id}
+            {"data": {"image": f"s3://{self.s3_bucket}/{key}"}, "project": project_id}
             for key in storage_keys
         ]
 
@@ -418,7 +400,7 @@ class LabelStudioAutoConfig:
                     if response.status_code == 200:
                         sync_result = response.json()
                         count = sync_result.get("count", 0)
-                        st.success(f"✅ Synced {count} images from MinIO")
+                        st.success(f"✅ Synced {count} images from storage")
                         return True
                     elif response.status_code == 404:
                         continue
@@ -481,7 +463,7 @@ class LabelStudioAutoConfig:
                     return project_id
                 else:
                     st.info("🔄 Configuring storage for existing project...")
-                    if self.configure_minio_storage(project_id):
+                    if self.configure_s3_storage(project_id):
                         st.success(f"✅ Project '{project_name}' setup complete!")
                         return project_id
                     else:
@@ -500,8 +482,8 @@ class LabelStudioAutoConfig:
                 st.error("❌ Project creation failed")
                 return None
 
-            # Step 4: Configure MinIO storage
-            if not self.configure_minio_storage(project_id):
+            # Step 4: Configure S3 storage
+            if not self.configure_s3_storage(project_id):
                 st.error("❌ Storage configuration failed")
                 return None
 
@@ -561,60 +543,34 @@ class LabelStudioAutoConfig:
             return False
     
     def _cleanup_old_project_data(self):
-        """Clean up old project data from MinIO storage"""
+        """Clean up old project data from S3 storage"""
         try:
-            import boto3
-            from botocore.exceptions import ClientError
-            
             st.info("🧹 Cleaning up old annotations and images...")
             
-            # Initialize MinIO client
-            s3_client = boto3.client(
-                's3',
-                endpoint_url=self.minio_endpoint,
-                aws_access_key_id=self.minio_access_key,
-                aws_secret_access_key=self.minio_secret_key,
-                region_name='us-east-1'
-            )
+            s3_client = get_s3_client()
             
             # Clean up old annotations
             try:
-                response = s3_client.list_objects_v2(
-                    Bucket=self.minio_bucket,
-                    Prefix="annotations"
-                )
-                
-                if 'Contents' in response:
-                    old_annotations = [obj['Key'] for obj in response['Contents'] if obj['Size'] > 0]
-                    if old_annotations:
-                        for annotation_key in old_annotations:
-                            s3_client.delete_object(Bucket=self.minio_bucket, Key=annotation_key)
-                        st.info(f"🧹 Cleaned up {len(old_annotations)} old annotation files")
-                    else:
-                        st.info("🧹 No old annotations to clean up")
+                old_annotations = [obj['Key'] for obj in iter_objects(s3_client, self.s3_bucket, "annotations") if obj['Size'] > 0]
+                if old_annotations:
+                    for annotation_key in old_annotations:
+                        s3_client.delete_object(Bucket=self.s3_bucket, Key=annotation_key)
+                    st.info(f"🧹 Cleaned up {len(old_annotations)} old annotation files")
                 else:
-                    st.info("🧹 No annotations folder found")
+                    st.info("🧹 No old annotations to clean up")
                     
             except Exception as e:
                 st.warning(f"⚠️ Could not clean up annotations: {str(e)}")
             
             # Clean up old images (optional - you might want to keep these)
             try:
-                response = s3_client.list_objects_v2(
-                    Bucket=self.minio_bucket,
-                    Prefix="images/"
-                )
-                
-                if 'Contents' in response:
-                    old_images = [obj['Key'] for obj in response['Contents'] if obj['Size'] > 0]
-                    if old_images:
-                        for image_key in old_images:
-                            s3_client.delete_object(Bucket=self.minio_bucket, Key=image_key)
-                        st.info(f"🧹 Cleaned up {len(old_images)} old image files")
-                    else:
-                        st.info("🧹 No old images to clean up")
+                old_images = [obj['Key'] for obj in iter_objects(s3_client, self.s3_bucket, "images/") if obj['Size'] > 0]
+                if old_images:
+                    for image_key in old_images:
+                        s3_client.delete_object(Bucket=self.s3_bucket, Key=image_key)
+                    st.info(f"🧹 Cleaned up {len(old_images)} old image files")
                 else:
-                    st.info("🧹 No images folder found")
+                    st.info("🧹 No old images to clean up")
                     
             except Exception as e:
                 st.warning(f"⚠️ Could not clean up images: {str(e)}")

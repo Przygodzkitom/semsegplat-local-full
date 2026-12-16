@@ -1,17 +1,23 @@
-version: '3.8'
-
 services:
-  minio:
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+  # S3-compatible object storage: Versity S3 Gateway with the POSIX backend.
+  # Objects are stored as plain files under ./s3-data/buckets/<bucket>/<key>;
+  # S3 metadata (ETags, content types, ACLs) is kept in ./s3-data/meta.
+  s3:
+    image: versity/versitygw:v1.12.0
     ports:
       - "127.0.0.1:9000:9000"
-      - "127.0.0.1:9001:9001"
     environment:
-      - MINIO_ROOT_USER=minioadmin
-      - MINIO_ROOT_PASSWORD=minioadmin123
+      - ROOT_ACCESS_KEY=${S3_ACCESS_KEY:-s3admin}
+      - ROOT_SECRET_KEY=${S3_SECRET_KEY:-s3admin-secret}
     volumes:
-      - ./minio-data:/data
-    command: server /data --console-address ":9001"
+      - ./s3-data/buckets:/data/buckets
+      - ./s3-data/meta:/data/meta
+    command: ["--port", ":9000", "--health", "/health", "posix", "--sidecar", "/data/meta", "/data/buckets"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
     restart: unless-stopped
 
   semseg-app:
@@ -25,16 +31,18 @@ services:
       - LABEL_STUDIO_PERSONAL_ACCESS_TOKEN=${LABEL_STUDIO_PERSONAL_ACCESS_TOKEN:-admin}
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-      - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin123
-      - MINIO_BUCKET_NAME=${MINIO_BUCKET_NAME:-segmentation-platform}
+      - S3_ENDPOINT=http://s3:9000
+      - S3_ACCESS_KEY=${S3_ACCESS_KEY:-s3admin}
+      - S3_SECRET_KEY=${S3_SECRET_KEY:-s3admin-secret}
+      - S3_BUCKET=${S3_BUCKET:-segmentation-platform}
     volumes:
       - ./models/checkpoints:/app/models/checkpoints
       - ./label-studio-data:/app/label-studio-data
     depends_on:
-      - label-studio
-      - minio
+      label-studio:
+        condition: service_started
+      s3:
+        condition: service_healthy
     restart: unless-stopped
 
   label-studio:
@@ -45,13 +53,10 @@ services:
       - LABEL_STUDIO_LOCAL_FILES_SERVING_ENABLED=true
       - LABEL_STUDIO_LOCAL_FILES_DOCUMENT_ROOT=/label-studio/data
       - LABEL_STUDIO_DISABLE_UPDATE_CHECK=true
-      - MINIO_ENDPOINT=http://minio:9000
-      - MINIO_ACCESS_KEY=minioadmin
-      - MINIO_SECRET_KEY=minioadmin123
-      - MINIO_BUCKET_NAME=${MINIO_BUCKET_NAME:-segmentation-platform}
     command: label-studio start --username admin@example.com --password admin
     volumes:
       - ./label-studio-data:/label-studio/data
     depends_on:
-      - minio
+      s3:
+        condition: service_healthy
     restart: unless-stopped

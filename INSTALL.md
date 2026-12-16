@@ -12,7 +12,7 @@ Three services start together and communicate over an internal Docker network:
 |---|---|---|
 | **semseg-app** | Streamlit UI, model training, inference | 8501 |
 | **label-studio** | Image annotation tool | 8080 |
-| **minio** | S3-compatible local file storage | 9000 / 9001 |
+| **s3** | S3-compatible local file storage ([Versity S3 Gateway](https://github.com/versity/versitygw)) | 9000 |
 
 All data (images, annotations, trained models) is stored in folders on your machine, not inside containers. This means data survives container restarts, updates, and reinstalls.
 
@@ -157,7 +157,7 @@ semseg-platform/
 ├── docker-compose.yml
 ├── docker-compose.gpu.yml
 ├── start.sh  /  start.bat
-├── minio-data/              ← MinIO object storage
+├── s3-data/                 ← S3 storage: images and annotations as plain files
 ├── label-studio-data/       ← Label Studio database and projects
 └── models/
     └── checkpoints/         ← trained model checkpoints (persisted on host)
@@ -171,10 +171,10 @@ If you prefer not to use the scripts, create the data directories yourself and r
 
 ```bash
 # Linux / macOS
-mkdir -p minio-data label-studio-data models/checkpoints
+mkdir -p s3-data/buckets s3-data/meta label-studio-data models/checkpoints
 
 # Windows (PowerShell)
-New-Item -ItemType Directory -Force minio-data, label-studio-data, models\checkpoints
+New-Item -ItemType Directory -Force s3-data\buckets, s3-data\meta, label-studio-data, models\checkpoints
 ```
 
 Then start:
@@ -200,7 +200,6 @@ Wait until you see Label Studio print something like `Starting web server...` an
 |---|---|---|
 | Streamlit (main UI) | http://localhost:8501 | none |
 | Label Studio | http://localhost:8080 | admin@example.com / admin |
-| MinIO Console | http://localhost:9001 | minioadmin / minioadmin123 |
 
 On the very first start Label Studio initialises its database, which can take an extra 30–60 seconds. If http://localhost:8080 shows a loading screen, wait a moment and refresh.
 
@@ -208,7 +207,7 @@ On the very first start Label Studio initialises its database, which can take an
 
 ## Typical first workflow
 
-1. **Upload images** — open http://localhost:8501, go to the Upload tab, and upload your images. They are stored in MinIO.
+1. **Upload images** — open http://localhost:8501, go to the Upload tab, and upload your images. They are stored in S3 storage and appear as plain files in `s3-data/buckets/segmentation-platform/images/`.
 2. **Annotate** — click "Open Label Studio" in the Streamlit sidebar, log in, open your project, and draw segmentation masks.
 3. **Train** — return to Streamlit, go to the Training tab, pick your classes, and start training. GPU training takes 15–30 min; CPU takes 2–4 hours.
 4. **Infer** — go to the Inference tab, select a trained checkpoint, upload a new image, and view the result.
@@ -248,7 +247,7 @@ docker compose pull
 docker compose up -d
 ```
 
-Your data in `minio-data/`, `label-studio-data/`, and `models/` is untouched.
+Your data in `s3-data/`, `label-studio-data/`, and `models/` is untouched.
 
 ---
 
@@ -267,7 +266,7 @@ All three services should show `Up` or `running`.
 ```bash
 docker compose logs semseg-app      # Streamlit + training logs
 docker compose logs label-studio    # Annotation tool logs
-docker compose logs minio           # Storage logs
+docker compose logs s3              # Storage logs
 ```
 
 ### Common issues
@@ -285,7 +284,7 @@ Then retry. If `newgrp docker` is not enough (e.g. the script was launched from 
 
 **Port already in use**
 
-Something else on your machine is using port 8501, 8080, 9000, or 9001. Stop the conflicting service, or edit `docker-compose.yml` and change the left-hand side of the port mapping (e.g. `"8502:8501"`) then restart.
+Something else on your machine is using port 8501, 8080, or 9000. Stop the conflicting service, or edit `docker-compose.yml` and change the left-hand side of the port mapping (e.g. `"8502:8501"`) then restart.
 
 **Docker Desktop not running (macOS / Windows)**
 
@@ -331,9 +330,9 @@ docker compose restart label-studio
 
 The database is still initialising. Wait 60 seconds and refresh.
 
-**MinIO connection error in Streamlit**
+**Storage connection error in Streamlit**
 
-MinIO takes a few seconds to start. Wait 30 seconds after `docker compose up` and refresh http://localhost:8501. If the error persists, check `docker compose logs minio`.
+The other services wait for the storage service to report healthy before they start. Check `docker compose ps`: the `s3` service should show `(healthy)`. If it doesn't, look at `docker compose logs s3`.
 
 **Out of memory during training**
 
@@ -347,11 +346,11 @@ All persistent data lives in three directories. Back them up with:
 
 ```bash
 tar -czf semseg-backup-$(date +%Y%m%d).tar.gz \
-  minio-data/ \
+  s3-data/ \
   label-studio-data/ \
   models/checkpoints/
 ```
 
 Restore by extracting the archive into the same `semseg-platform/` folder before running `docker compose up`.
 
-**Important**: when restoring, copy the data directories into place before running `docker compose up`. Starting the containers first and copying data into a running MinIO or Label Studio instance can corrupt the database.
+**Important**: when restoring, copy the data directories into place before running `docker compose up`. Starting the containers first and copying data into a running storage or Label Studio instance can corrupt the database.

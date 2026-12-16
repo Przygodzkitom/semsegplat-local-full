@@ -3,7 +3,7 @@ import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data import DataLoader
 import segmentation_models_pytorch as smp
-from utils.labelstudio_dataloader import LabelStudioMinIODatasetNumeric
+from utils.labelstudio_dataloader import LabelStudioS3DatasetNumeric
 from utils.gpu_detector import detect_gpu, get_optimal_batch_size, get_optimal_model_config, setup_environment_for_device, print_device_info
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
@@ -229,7 +229,7 @@ print(f"  🎨 Annotation Type: POLYGON (Background = class 0)")
 print("=" * 60)
 
 try:
-    dataset = LabelStudioMinIODatasetNumeric(
+    dataset = LabelStudioS3DatasetNumeric(
         bucket_name=BUCKET_NAME,
         img_prefix=IMG_PREFIX,
         annotation_prefix=ANNOTATION_PREFIX,

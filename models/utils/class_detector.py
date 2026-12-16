@@ -6,9 +6,9 @@ Automatically detects classes from Label Studio annotations
 
 import json
 import os
-import boto3
-from botocore.exceptions import ClientError, NoCredentialsError
 from typing import List, Dict, Set
+
+from models.utils.s3_client import get_s3_client, iter_objects
 
 class ClassDetector:
     def __init__(self, bucket_name: str, annotation_prefix: str = "annotations/"):
@@ -16,25 +16,12 @@ class ClassDetector:
         Initialize class detector
         
         Args:
-            bucket_name: MinIO bucket name
+            bucket_name: S3 bucket name
             annotation_prefix: Prefix for annotations in the bucket
         """
         self.bucket_name = bucket_name
         self.annotation_prefix = annotation_prefix
-        
-        # MinIO configuration
-        self.endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-        self.access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-        self.secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-        
-        # Initialize MinIO client
-        self.s3_client = boto3.client(
-            's3',
-            endpoint_url=self.endpoint_url,
-            aws_access_key_id=self.access_key,
-            aws_secret_access_key=self.secret_key,
-            region_name='us-east-1'  # MinIO default region
-        )
+        self.s3_client = get_s3_client()
     
     def detect_classes(self) -> Dict[str, int]:
         """
@@ -46,17 +33,14 @@ class ClassDetector:
         class_counts = {}
         
         try:
-            # Get all annotation files from MinIO
-            response = self.s3_client.list_objects_v2(
-                Bucket=self.bucket_name,
-                Prefix=self.annotation_prefix
-            )
+            # Get all annotation files from storage
+            objects = list(iter_objects(self.s3_client, self.bucket_name, self.annotation_prefix))
             
-            if 'Contents' not in response:
+            if not objects:
                 print(f"No objects found in bucket {self.bucket_name} with prefix {self.annotation_prefix}")
                 return {}
             
-            for obj in response['Contents']:
+            for obj in objects:
                 # Skip directory placeholders and only accept actual files
                 if obj['Key'].endswith('/') or obj['Size'] == 0:
                     continue
@@ -64,8 +48,8 @@ class ClassDetector:
                 # Accept JSON annotation files (with or without extension)
                 if obj['Key'].endswith('.json') or not '.' in obj['Key'].split('/')[-1]:
                     try:
-                        # Load annotation from MinIO
-                        annotation_data = self._load_annotation_from_minio(obj['Key'])
+                        # Load annotation from storage
+                        annotation_data = self._load_annotation(obj['Key'])
                         if annotation_data:
                             # Extract classes from annotation
                             classes = self._extract_classes_from_annotation(annotation_data)
@@ -81,14 +65,14 @@ class ClassDetector:
             print(f"Error detecting classes: {e}")
             return {}
     
-    def _load_annotation_from_minio(self, object_key: str) -> Dict:
-        """Load annotation from MinIO"""
+    def _load_annotation(self, object_key: str) -> Dict:
+        """Load annotation JSON from storage"""
         try:
             response = self.s3_client.get_object(Bucket=self.bucket_name, Key=object_key)
             annotation_data = response['Body'].read().decode('utf-8')
             return json.loads(annotation_data)
         except Exception as e:
-            print(f"Error loading annotation from MinIO {object_key}: {e}")
+            print(f"Error loading annotation {object_key}: {e}")
             return None
     
     def _extract_classes_from_annotation(self, annotation_data: Dict) -> Set[str]:

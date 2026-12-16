@@ -12,9 +12,9 @@ The platform uses three services orchestrated by Docker Compose:
 |---|---|---|
 | `semseg-app` | Main Streamlit UI | `./models/`, `./app/` |
 | `label-studio` | Annotation tool | `./label-studio-data/` |
-| `minio` | Image storage | `./minio-data/` |
+| `s3` | Image and annotation storage | `./s3-data/` |
 
-**Key point:** the data folders (`label-studio-data/` and `minio-data/`) live on your local disk as regular folders — not inside Docker. This means:
+**Key point:** the data folders (`label-studio-data/` and `s3-data/`) live on your local disk as regular folders — not inside Docker. This means:
 
 - Stopping or restarting containers does **not** erase your data.
 - All images, annotations, trained models, and Label Studio project settings persist between sessions.
@@ -47,10 +47,10 @@ This gives you a clean slate. The old project folder is untouched.
 ```bash
 cd semsegplat-project-B
 rm -rf label-studio-data && mkdir label-studio-data
-rm -rf minio-data && mkdir minio-data
+rm -rf s3-data && mkdir -p s3-data/buckets s3-data/meta
 ```
 
-> Note: using `rm -rf minio-data` (not `minio-data/*`) ensures the hidden `.minio.sys/` directory is also removed, so MinIO starts completely fresh.
+> Note: removing the whole `s3-data` folder clears both the stored files (`buckets/`) and their S3 metadata (`meta/`), so storage starts completely fresh. On Linux the storage container creates these files as root, so you may need `sudo rm -rf s3-data`.
 
 ### Step 3 — Change the ports in `docker-compose.yml` *(only if running instances simultaneously)*
 
@@ -62,8 +62,7 @@ If you want both instances running at the same time, they must use different hos
 |---|---|---|
 | Streamlit app | `8501:8501` | `8502:8501` |
 | Label Studio | `8080:8080` | `8081:8080` |
-| MinIO API | `9000:9000` | `9002:9000` |
-| MinIO Console | `9001:9001` | `9003:9001` |
+| S3 storage API | `9000:9000` | `9001:9000` |
 
 Only the **left** number (host port) needs to change. The right number is internal to Docker and must stay the same.
 
@@ -118,7 +117,7 @@ cd semsegplat-project-B
 docker compose down
 ```
 
-This stops and removes the containers but **leaves all data intact** in `label-studio-data/` and `minio-data/`. Run `docker compose up -d` again any time to resume.
+This stops and removes the containers but **leaves all data intact** in `label-studio-data/` and `s3-data/`. Run `docker compose up -d` again any time to resume.
 
 To stop all instances at once from Docker Desktop: go to the **Containers** tab and stop each stack individually.
 
@@ -132,7 +131,7 @@ Three folders contain everything needed to fully restore a project:
 
 | Folder | Contains |
 |---|---|
-| `minio-data/` | All uploaded images and exported annotation masks |
+| `s3-data/` | All uploaded images and exported annotations (plain files under `s3-data/buckets/`) |
 | `label-studio-data/` | Label Studio database (tasks, annotations, project settings) |
 | `models/checkpoints/` | Trained model weights (`.pth`) and their config files (`.json`) |
 
@@ -146,7 +145,7 @@ Copy the three folders while the stack is stopped to avoid partial writes:
 cd semsegplat-project-A
 docker compose down
 
-cp -r minio-data       ../backup-project-A/minio-data
+cp -r s3-data          ../backup-project-A/s3-data
 cp -r label-studio-data ../backup-project-A/label-studio-data
 cp -r models/checkpoints ../backup-project-A/checkpoints
 ```
@@ -175,8 +174,8 @@ tar -czf project-A-backup-$(date +%Y-%m-%d).tar.gz semsegplat-project-A/
 2. Remove the empty data folders created by the copy, then replace them with your backups:
 
    ```bash
-   rm -rf minio-data label-studio-data models/checkpoints
-   cp -r ../backup-project-A/minio-data        ./minio-data
+   rm -rf s3-data label-studio-data models/checkpoints
+   cp -r ../backup-project-A/s3-data           ./s3-data
    cp -r ../backup-project-A/label-studio-data ./label-studio-data
    cp -r ../backup-project-A/checkpoints       ./models/checkpoints
    ```

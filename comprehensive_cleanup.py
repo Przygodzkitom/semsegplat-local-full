@@ -11,14 +11,9 @@ import subprocess
 import time
 import json
 from pathlib import Path
-import boto3
-from botocore.exceptions import ClientError
 
 class ImprovedComprehensiveCleanup:
     def __init__(self):
-        self.minio_endpoint = "http://localhost:9000"
-        self.minio_access_key = "minioadmin"
-        self.minio_secret_key = "minioadmin123"
         self.bucket_name = "segmentation-platform"
         self.project_name = "semsegplat-full_local_version"
         
@@ -53,7 +48,7 @@ class ImprovedComprehensiveCleanup:
             # Remove the specific volumes for this project
             volume_names = [
                 f"{self.project_name}_label-studio-data",
-                f"{self.project_name}_minio-data"
+                f"{self.project_name}_s3-data"
             ]
             
             for volume_name in volume_names:
@@ -107,30 +102,23 @@ class ImprovedComprehensiveCleanup:
         
         return True
     
-    def clear_minio_data(self):
-        """Clear MinIO data completely"""
-        self.log("🗑️ Clearing MinIO data...")
+    def clear_s3_data(self):
+        """Clear S3 storage data completely (images and annotations)"""
+        self.log("🗑️ Clearing S3 storage data...")
         
-        if os.path.exists("minio-data"):
+        if os.path.exists("s3-data"):
             try:
-                # Remove the entire directory
-                shutil.rmtree("minio-data")
-                self.log("✅ Removed minio-data directory")
-                
-                # Recreate the directory structure
-                os.makedirs("minio-data/segmentation-platform/images", exist_ok=True)
-                os.makedirs("minio-data/segmentation-platform/annotations", exist_ok=True)
-                self.log("✅ Recreated clean minio-data structure")
-                
+                # Remove the entire directory (objects and their metadata)
+                shutil.rmtree("s3-data")
+                self.log("✅ Removed s3-data directory")
             except Exception as e:
-                self.log(f"❌ Error clearing MinIO data: {e}", "ERROR")
+                self.log(f"❌ Error clearing S3 storage data: {e}", "ERROR")
                 return False
-        else:
-            # Create the directory structure if it doesn't exist
-            os.makedirs("minio-data/segmentation-platform/images", exist_ok=True)
-            os.makedirs("minio-data/segmentation-platform/annotations", exist_ok=True)
-            self.log("✅ Created clean minio-data structure")
         
+        # Recreate the empty layout; the app recreates the bucket on startup
+        os.makedirs("s3-data/buckets", exist_ok=True)
+        os.makedirs("s3-data/meta", exist_ok=True)
+        self.log("✅ Created clean s3-data structure")
         return True
     
     def clear_model_data(self):
@@ -299,22 +287,22 @@ class ImprovedComprehensiveCleanup:
         else:
             self.log("✅ Label Studio database file not found (will be created by container)")
         
-        # Check MinIO data
-        minio_images = "minio-data/segmentation-platform/images"
-        minio_annotations = "minio-data/segmentation-platform/annotations"
+        # Check S3 storage data
+        s3_images = f"s3-data/buckets/{self.bucket_name}/images"
+        s3_annotations = f"s3-data/buckets/{self.bucket_name}/annotations"
         
-        if os.path.exists(minio_images) and os.listdir(minio_images):
-            issues.append("MinIO images still exist")
+        if os.path.exists(s3_images) and os.listdir(s3_images):
+            issues.append("S3 storage images still exist")
         else:
-            self.log("✅ MinIO images cleared")
+            self.log("✅ S3 storage images cleared")
         
-        if os.path.exists(minio_annotations) and os.listdir(minio_annotations):
-            issues.append("MinIO annotations still exist")
+        if os.path.exists(s3_annotations) and os.listdir(s3_annotations):
+            issues.append("S3 storage annotations still exist")
         else:
-            self.log("✅ MinIO annotations cleared")
+            self.log("✅ S3 storage annotations cleared")
         
         # Check for any remaining data files (skip project root and known non-data dirs)
-        excluded_dirs = {'minio-data', 'app', '.git', 'models', 'label-studio-data'}
+        excluded_dirs = {'s3-data', 'app', '.git', 'models', 'label-studio-data'}
         data_files = []
         for root, dirs, files in os.walk("."):
             # Skip excluded directories in-place
@@ -346,7 +334,7 @@ class ImprovedComprehensiveCleanup:
         self.log("This will clear:")
         self.log("- Docker volumes completely")
         self.log("- Label Studio database and all data")
-        self.log("- MinIO images and annotations")
+        self.log("- S3 storage images and annotations")
         self.log("- Model checkpoints and saved models")
         self.log("- All configuration files")
         self.log("- Debug and temporary files")
@@ -366,8 +354,8 @@ class ImprovedComprehensiveCleanup:
         if not self.clear_labelstudio_data():
             success = False
         
-        # Step 4: Clear MinIO data
-        if not self.clear_minio_data():
+        # Step 4: Clear S3 storage data
+        if not self.clear_s3_data():
             success = False
         
         # Step 5: Clear model data

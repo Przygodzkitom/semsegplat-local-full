@@ -5,6 +5,7 @@ from tqdm import tqdm
 from models.inference_single import Inferencer
 from models.config import ModelConfig
 from label_studio_sdk.converter.brush import decode_rle
+from models.utils.s3_client import get_s3_client
 import json
 
 def _rle_to_mask(rle_data, height, width):
@@ -123,7 +124,7 @@ def parse_labelstudio_annotation(annotation_data, class_names):
         traceback.print_exc()
         return None
 
-def batch_evaluate_with_minio_annotations(bucket_name="segmentation-platform", model_path=None, num_classes=None, threshold=0.3):
+def batch_evaluate_from_labelstudio_db(bucket_name="segmentation-platform", model_path=None, num_classes=None, threshold=0.3):
     """Batch evaluate using annotations directly from Label Studio database"""
     
     # Load model configuration to get both encoder and class information
@@ -311,22 +312,8 @@ def batch_evaluate_with_minio_annotations(bucket_name="segmentation-platform", m
         # Now process the export data and load images
         image_annotation_pairs = []
 
-        # Initialize MinIO client for image access
-        import boto3
-        from botocore.exceptions import ClientError
-        
-        # MinIO configuration (same as training scripts)
-        endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-        access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-        secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-        
-        s3_client = boto3.client(
-            's3',
-            endpoint_url=endpoint_url,
-            aws_access_key_id=access_key,
-            aws_secret_access_key=secret_key,
-            region_name='us-east-1'
-        )
+        # S3 client for image access (same settings as the training scripts)
+        s3_client = get_s3_client()
         
         for task_data in export_data:
             try:
@@ -344,14 +331,14 @@ def batch_evaluate_with_minio_annotations(bucket_name="segmentation-platform", m
                 else:
                     image_key = image_path
                 
-                # Check if image exists in MinIO
+                # Check if image exists in storage
                 try:
                     s3_client.head_object(Bucket=bucket_name, Key=image_key)
                 except:
-                    print(f"⚠️ Image not found in MinIO: {image_key}")
+                    print(f"⚠️ Image not found in storage: {image_key}")
                     continue
                 
-                # Load image from MinIO
+                # Load image from storage
                 response = s3_client.get_object(Bucket=bucket_name, Key=image_key)
                 image_data = response['Body'].read()
                 img = cv2.imdecode(np.frombuffer(image_data, np.uint8), cv2.IMREAD_COLOR)
@@ -514,11 +501,11 @@ def batch_evaluate_with_minio_annotations(bucket_name="segmentation-platform", m
         }
 
 def batch_evaluate_with_labelstudio_export(export_file_path, model_path, bucket_name="segmentation-platform", num_classes=None, threshold=0.3):
-    """Evaluate model using Label Studio annotations from export file or MinIO storage"""
+    """Evaluate model using Label Studio annotations from an export file"""
     
-    # Check if we should use MinIO annotations directly
-    if export_file_path == "minio://annotations":
-        print("🔍 MinIO annotations requested but not available in correct format")
+    # Check if annotations were requested straight from storage (not supported here)
+    if export_file_path == "s3://annotations":
+        print("🔍 Storage annotations requested but not available in correct format")
         print("🔍 Please use the export file creation script to generate proper export files")
         return {
             'num_classes': num_classes,
@@ -528,8 +515,8 @@ def batch_evaluate_with_labelstudio_export(export_file_path, model_path, bucket_
             'overall_mean_iou': 0.0,
             'avg_metrics': {},
             'status': 'no_data',
-            'error': 'MinIO annotations not in correct format. Please create export file first.',
-            'debug_info': ['MinIO annotations requested but not available in correct format']
+            'error': 'Storage annotations not in correct format. Please create export file first.',
+            'debug_info': ['Storage annotations requested but not available in correct format']
         }
     
     # Load model configuration to get both encoder and class information
@@ -627,22 +614,8 @@ def batch_evaluate_with_labelstudio_export(export_file_path, model_path, bucket_
             'error': f'Error loading export file: {e}'
         }
 
-    # Initialize MinIO client for image access
-    import boto3
-    from botocore.exceptions import ClientError
-    
-    # MinIO configuration (same as training scripts)
-    endpoint_url = os.getenv('MINIO_ENDPOINT', 'http://localhost:9000')
-    access_key = os.getenv('MINIO_ACCESS_KEY', 'minioadmin')
-    secret_key = os.getenv('MINIO_SECRET_KEY', 'minioadmin123')
-    
-    s3_client = boto3.client(
-        's3',
-        endpoint_url=endpoint_url,
-        aws_access_key_id=access_key,
-        aws_secret_access_key=secret_key,
-        region_name='us-east-1'
-    )
+    # S3 client for image access (same settings as the training scripts)
+    s3_client = get_s3_client()
 
     # Process export data to create image-annotation pairs
     image_annotation_pairs = []
@@ -667,11 +640,11 @@ def batch_evaluate_with_labelstudio_export(export_file_path, model_path, bucket_
             else:
                 image_key = image_path
             
-            # Check if image exists in MinIO
+            # Check if image exists in storage
             try:
                 s3_client.head_object(Bucket=bucket_name, Key=image_key)
             except:
-                print(f"⚠️ Image not found in MinIO: {image_key}")
+                print(f"⚠️ Image not found in storage: {image_key}")
                 continue
             
             # Get annotations for this task
@@ -719,7 +692,7 @@ def batch_evaluate_with_labelstudio_export(export_file_path, model_path, bucket_
 
     for img_key, annotation_data in tqdm(image_annotation_pairs, desc="Evaluating"):
         try:
-            # Load image from MinIO
+            # Load image from storage
             response = s3_client.get_object(Bucket=bucket_name, Key=img_key)
             image_data = response['Body'].read()
             img = cv2.imdecode(np.frombuffer(image_data, np.uint8), cv2.IMREAD_COLOR)
