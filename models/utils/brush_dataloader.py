@@ -19,15 +19,16 @@ from models.utils.s3_client import get_s3_client, iter_objects
 # Local directory to cache converted images and masks
 CACHE_DIR = os.path.join(os.path.dirname(__file__), '..', 'brush_cache')
 
-# Bump this version whenever the RLE decoder changes to auto-invalidate cached masks.
-CACHE_VERSION = "4"
+# Bump this version whenever the RLE decoder or the cache layout changes to auto-invalidate cached masks.
+CACHE_VERSION = "5"
 
 
 class BrushDataset(Dataset):
     """
     Brush dataset that caches images and decoded masks as local PNG files.
     First run: fetches from S3 storage, decodes RLE, saves PNGs.
-    Subsequent runs: loads directly from disk.
+    Subsequent runs: loads directly from disk. A mask is rebuilt when its annotation
+    or the class list has changed.
     """
 
     def __init__(self, bucket_name, img_prefix="images/", annotation_prefix="annotations/",
@@ -58,7 +59,7 @@ class BrushDataset(Dataset):
         if exclude_image_keys:
             exclude_set = set(exclude_image_keys)
             original_len = len(raw_pairs)
-            raw_pairs = [(img_k, ann_k) for img_k, ann_k in raw_pairs if img_k not in exclude_set]
+            raw_pairs = [pair for pair in raw_pairs if pair[0] not in exclude_set]
             print(f"Excluded {original_len - len(raw_pairs)} test-set images from brush training dataset")
             if len(raw_pairs) == 0:
                 raise ValueError("No training images remain after excluding test set")
@@ -78,6 +79,7 @@ class BrushDataset(Dataset):
     # ------------------------------------------------------------------
 
     def _load_image_annotation_pairs(self):
+        """Return (image_key, annotation_key, mask_fingerprint) for every annotated image."""
         pairs = []
         try:
             objects = list(iter_objects(self.s3_client, self.bucket_name, self.annotation_prefix))
@@ -98,7 +100,8 @@ class BrushDataset(Dataset):
                             image_key = image_path.replace(f's3://{self.bucket_name}/', '')
                             try:
                                 self.s3_client.head_object(Bucket=self.bucket_name, Key=image_key)
-                                pairs.append((image_key, annotation_key))
+                                pairs.append((image_key, annotation_key,
+                                              self._mask_fingerprint(annotation_data)))
                             except Exception:
                                 print(f"Image not found: {image_key}")
         except Exception as e:
@@ -150,15 +153,29 @@ class BrushDataset(Dataset):
         """Deterministic short ID from the image key."""
         return hashlib.md5(image_key.encode()).hexdigest()[:12]
 
+    def _mask_fingerprint(self, annotation_data):
+        """Short hash of everything a cached mask depends on: the regions and the class order."""
+        content = json.dumps([annotation_data.get('result'), self.class_names], sort_keys=True)
+        return hashlib.md5(content.encode()).hexdigest()[:12]
+
+    def _remove_outdated_masks(self, raw_pairs):
+        """Delete masks of these images that no longer match their current annotation."""
+        sample_ids = {self._sample_id(image_key) for image_key, _, _ in raw_pairs}
+        current = {f'{self._sample_id(k)}_{fp}.png' for k, _, fp in raw_pairs}
+        for name in os.listdir(self.masks_dir):
+            if name.split('_')[0] in sample_ids and name not in current:
+                os.remove(os.path.join(self.masks_dir, name))
+
     def _prepare_cache(self, raw_pairs):
         """Convert and cache all images/masks as local PNGs. Skip if already cached."""
+        self._remove_outdated_masks(raw_pairs)
         samples = []
         cached_count = 0
 
-        for idx, (image_key, annotation_key) in enumerate(raw_pairs):
+        for idx, (image_key, annotation_key, fingerprint) in enumerate(raw_pairs):
             sid = self._sample_id(image_key)
             img_path = os.path.join(self.images_dir, f'{sid}.png')
-            mask_path = os.path.join(self.masks_dir, f'{sid}.png')
+            mask_path = os.path.join(self.masks_dir, f'{sid}_{fingerprint}.png')
 
             if os.path.exists(img_path) and os.path.exists(mask_path):
                 samples.append((img_path, mask_path))
@@ -174,6 +191,10 @@ class BrushDataset(Dataset):
             image = cv2.resize(image, (512, 512))
 
             annotation_data = self._load_annotation(annotation_key)
+            if annotation_data is None:
+                # Do not cache an empty mask for an annotation that could not be read
+                print(f"Skipping {image_key}: could not load annotation")
+                continue
             mask = self._parse_brush_annotation(annotation_data)
             if mask is None:
                 mask = np.zeros((512, 512), dtype=np.uint8)

@@ -328,13 +328,14 @@ class TrainingService:
     def _create_test_split_if_needed(self):
         """Reserve 10% of annotated images (at least 1) as a held-out test set before training.
 
-        A fresh split is created on every training run to include any newly added annotations.
+        The set is kept between training runs and topped up from newly annotated
+        images only (see models/utils/test_split.py).
         """
-        test_split_file = "/app/models/checkpoints/test_split.json"
+        from models.utils.test_split import TEST_SPLIT_FILE, build_split, load_split, save_split
+        test_split_file = TEST_SPLIT_FILE
 
-        print("🔍 Creating test split from annotated images...")
+        print("🔍 Preparing test split from annotated images...")
         try:
-            import random
             from models.utils.s3_client import get_s3_client, iter_objects
 
             s3_client = get_s3_client()
@@ -367,22 +368,13 @@ class TrainingService:
                 print("⚠️ No image keys found, skipping test split creation")
                 return None
 
-            n_test = max(1, int(len(image_keys) * 0.1))
-            random.shuffle(image_keys)
-            test_keys = image_keys[:n_test]
+            previous = load_split(test_split_file)
+            split_data = build_split(image_keys, previous)
+            save_split(split_data, test_split_file)
 
-            from datetime import datetime
-            os.makedirs("/app/models/checkpoints", exist_ok=True)
-            split_data = {
-                'created_at': datetime.now().isoformat(),
-                'test_image_keys': test_keys,
-                'total_annotated': len(image_keys),
-                'test_fraction': round(n_test / len(image_keys), 3)
-            }
-            with open(test_split_file, 'w') as f:
-                json.dump(split_data, f, indent=2)
-
-            print(f"✅ Test split created: {n_test}/{len(image_keys)} images reserved for evaluation")
+            n_added = len(split_data['test_image_keys']) - len(previous.get('test_image_keys', []))
+            print(f"✅ Test split ready: {len(split_data['test_image_keys'])} images reserved for evaluation "
+                  f"({n_added} new), {split_data['total_annotated']} annotated in total")
             return test_split_file
 
         except Exception as e:

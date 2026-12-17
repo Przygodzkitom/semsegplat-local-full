@@ -6,6 +6,7 @@ from models.inference_single import Inferencer
 from models.config import ModelConfig
 from label_studio_sdk.converter.brush import decode_rle
 from models.utils.s3_client import get_s3_client
+from models.utils.test_split import resolve_test_keys
 import json
 
 def _rle_to_mask(rle_data, height, width):
@@ -131,6 +132,7 @@ def batch_evaluate_from_labelstudio_db(bucket_name="segmentation-platform", mode
     config_file = model_path.replace('.pth', '_config.json')
     class_names = None
     num_classes = None
+    model_config = {}
     
     # Try to read from model's config file first
     if os.path.exists(config_file):
@@ -295,19 +297,14 @@ def batch_evaluate_from_labelstudio_db(bucket_name="segmentation-platform", mode
         
         conn.close()
         
-        # Load test split to restrict evaluation to held-out images only
-        test_split_file = "/app/models/checkpoints/test_split.json"
-        if os.path.exists(test_split_file):
-            with open(test_split_file) as f:
-                split_data = json.load(f)
-            test_keys = set(split_data.get('test_image_keys', []))
-            n_total = split_data.get('total_annotated', '?')
-            print(f"✅ Test split found: evaluating on {len(test_keys)}/{n_total} held-out images")
-            debug_info.append(f"Test split: {len(test_keys)}/{n_total} images reserved for evaluation")
-        else:
-            test_keys = None
-            print("⚠️ No test split file found — evaluating on ALL annotated images (train data included!)")
-            debug_info.append("WARNING: No test split found — evaluation includes training images")
+        # Restrict evaluation to images held out from this model's training
+        test_keys, split_warning = resolve_test_keys(model_config)
+        if test_keys is not None:
+            print(f"✅ Evaluating on {len(test_keys)} held-out images")
+            debug_info.append(f"Test split: {len(test_keys)} images reserved for evaluation")
+        if split_warning:
+            print(f"⚠️ {split_warning}")
+            debug_info.append(f"WARNING: {split_warning}")
 
         # Now process the export data and load images
         image_annotation_pairs = []
@@ -388,7 +385,8 @@ def batch_evaluate_from_labelstudio_db(bucket_name="segmentation-platform", mode
                 'overall_mean_iou': 0.0,
                 'avg_metrics': {},
                 'status': 'no_data',
-                'error': 'No valid image-annotation pairs found',
+                'error': ("None of this model's test images were found with an annotation in Label Studio."
+                          if test_keys is not None else 'No valid image-annotation pairs found'),
                 'debug_info': debug_info
             }
         
@@ -482,6 +480,7 @@ def batch_evaluate_from_labelstudio_db(bucket_name="segmentation-platform", mode
 
         # Add debug info to results
         results['debug_info'] = debug_info
+        results['warning'] = split_warning
         
         return results
         

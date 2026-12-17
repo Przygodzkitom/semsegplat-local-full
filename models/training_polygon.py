@@ -4,6 +4,7 @@ import torch.optim as optim
 from torch.utils.data import DataLoader
 import segmentation_models_pytorch as smp
 from utils.labelstudio_dataloader import LabelStudioS3DatasetNumeric
+from models.utils.test_split import load_split
 from utils.gpu_detector import detect_gpu, get_optimal_batch_size, get_optimal_model_config, setup_environment_for_device, print_device_info
 import albumentations as A
 from albumentations.pytorch import ToTensorV2
@@ -84,7 +85,9 @@ def save_model_config(model_filename, class_names, annotation_type="polygon", en
                 'bucket_name': BUCKET_NAME,
                 'img_prefix': IMG_PREFIX,
                 'annotation_prefix': ANNOTATION_PREFIX
-            }
+            },
+            # Images this model never saw; evaluation uses exactly these
+            'test_image_keys': TEST_IMAGE_KEYS
         }
         
         # Add encoder information if provided
@@ -106,6 +109,9 @@ def save_model_config(model_filename, class_names, annotation_type="polygon", en
     except Exception as e:
         print(f"❌ Error saving model config: {e}")
         return False
+
+# Held-out images, read once at startup (empty = no held-out set)
+TEST_IMAGE_KEYS = load_split(os.getenv('TEST_SPLIT_FILE')).get('test_image_keys', [])
 
 loss_history = {'train_losses': [], 'val_losses': []}
 
@@ -248,11 +254,8 @@ except Exception as e:
     exit(1)
 
 # Filter out test-set images before training
-test_split_file = os.getenv('TEST_SPLIT_FILE')
-if test_split_file and os.path.exists(test_split_file):
-    with open(test_split_file) as f:
-        split_data = json.load(f)
-    test_keys = set(split_data.get('test_image_keys', []))
+if TEST_IMAGE_KEYS:
+    test_keys = set(TEST_IMAGE_KEYS)
     original_size = len(dataset.image_annotation_pairs)
     dataset.image_annotation_pairs = [
         p for p in dataset.image_annotation_pairs if p[0] not in test_keys

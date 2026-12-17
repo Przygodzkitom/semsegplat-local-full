@@ -1050,6 +1050,8 @@ def main():
                         
                         if results['status'] == 'success':
                             st.success("Batch evaluation completed!")
+                            if results.get('warning'):
+                                st.warning(results['warning'])
                             
                             # Display debug info if available
                             if 'debug_info' in results and results['debug_info']:
@@ -1096,6 +1098,8 @@ def main():
                                         cols[2].metric("F1-Score", f"{metrics['f1']:.4f}")
                         else:
                             st.warning("No data found for evaluation")
+                            if results.get('error'):
+                                st.info(results['error'])
                             st.info("Make sure you have Label Studio annotations in your storage bucket.")
                             
                     except Exception as e:
