@@ -1,414 +1,150 @@
 #!/usr/bin/env python3
 """
-IMPROVED Comprehensive System Cleanup Script
-Clears ALL project data for a true clean slate experience
-Addresses volume-specific cleanup and ensures complete reset
+Reset the platform to the state of a fresh installation (for testing).
+
+Deletes ALL project data: images, annotations, the Label Studio database, trained
+models and the generated credentials (.env). Code and Docker images are kept.
+The platform is not started again: run ./start.sh (or start.bat) afterwards,
+exactly as a new user would.
+
+Usage:  python3 scripts/comprehensive_cleanup.py [--yes]
+
+sudo is not needed: files written by the containers belong to other users, so
+they are deleted from inside a small temporary container.
+See docs/CLEANUP_ANALYSIS.md.
 """
 
+import argparse
 import os
-import shutil
 import subprocess
-import time
-import json
+import sys
 from pathlib import Path
 
-class ImprovedComprehensiveCleanup:
-    def __init__(self):
-        self.bucket_name = "segmentation-platform"
-        self.project_name = "semsegplat-full_local_version"
-        
-    def log(self, message, level="INFO"):
-        """Log messages with timestamp"""
-        timestamp = time.strftime("%Y-%m-%d %H:%M:%S")
-        print(f"[{timestamp}] {level}: {message}")
-    
-    def stop_containers(self):
-        """Stop all relevant containers"""
-        self.log("🔄 Stopping containers...")
-        
-        try:
-            result = subprocess.run(
-                ['docker', 'compose', 'down'],
-                capture_output=True, 
-                text=True,
-                timeout=30
-            )
-            if result.returncode == 0:
-                self.log("✅ Containers stopped successfully")
-            else:
-                self.log(f"⚠️ Warning stopping containers: {result.stderr}", "WARN")
-        except Exception as e:
-            self.log(f"❌ Error stopping containers: {e}", "ERROR")
-    
-    def clear_docker_volumes(self):
-        """Clear Docker volumes completely"""
-        self.log("🗑️ Clearing Docker volumes...")
-        
-        try:
-            # Remove the specific volumes for this project
-            volume_names = [
-                f"{self.project_name}_label-studio-data",
-                f"{self.project_name}_s3-data"
-            ]
-            
-            for volume_name in volume_names:
-                try:
-                    result = subprocess.run(
-                        ['docker', 'volume', 'rm', volume_name],
-                        capture_output=True,
-                        text=True,
-                        timeout=30
-                    )
-                    if result.returncode == 0:
-                        self.log(f"✅ Removed volume: {volume_name}")
-                    else:
-                        self.log(f"⚠️ Could not remove volume {volume_name}: {result.stderr}", "WARN")
-                except Exception as e:
-                    self.log(f"⚠️ Error removing volume {volume_name}: {e}", "WARN")
-            
-            # Recreate the volumes (they'll be recreated when containers start)
-            self.log("✅ Docker volumes cleared")
-            return True
-            
-        except Exception as e:
-            self.log(f"❌ Error clearing Docker volumes: {e}", "ERROR")
-            return False
-    
-    def clear_labelstudio_data(self):
-        """Clear Label Studio data completely"""
-        self.log("🧹 Clearing Label Studio data...")
-        
-        if os.path.exists("label-studio-data"):
-            try:
-                # Remove the entire directory
-                shutil.rmtree("label-studio-data")
-                self.log("✅ Removed label-studio-data directory")
-                
-                # Recreate the directory structure
-                os.makedirs("label-studio-data/export", exist_ok=True)
-                os.makedirs("label-studio-data/media", exist_ok=True)
-                os.makedirs("label-studio-data/backup", exist_ok=True)
-                self.log("✅ Recreated clean label-studio-data structure")
-                
-            except Exception as e:
-                self.log(f"❌ Error clearing Label Studio data: {e}", "ERROR")
-                return False
-        else:
-            # Create the directory structure if it doesn't exist
-            os.makedirs("label-studio-data/export", exist_ok=True)
-            os.makedirs("label-studio-data/media", exist_ok=True)
-            os.makedirs("label-studio-data/backup", exist_ok=True)
-            self.log("✅ Created clean label-studio-data structure")
-        
-        return True
-    
-    def clear_s3_data(self):
-        """Clear S3 storage data completely (images and annotations)"""
-        self.log("🗑️ Clearing S3 storage data...")
-        
-        if os.path.exists("s3-data"):
-            try:
-                # Remove the entire directory (objects and their metadata)
-                shutil.rmtree("s3-data")
-                self.log("✅ Removed s3-data directory")
-            except Exception as e:
-                self.log(f"❌ Error clearing S3 storage data: {e}", "ERROR")
-                return False
-        
-        # Recreate the empty layout; the app recreates the bucket on startup
-        os.makedirs("s3-data/buckets", exist_ok=True)
-        os.makedirs("s3-data/meta", exist_ok=True)
-        self.log("✅ Created clean s3-data structure")
-        return True
-    
-    def clear_model_data(self):
-        """Clear model data"""
-        self.log("🤖 Clearing model data...")
+ROOT = Path(__file__).resolve().parent.parent
 
-        # Clear model checkpoints
-        checkpoints_dir = "models/checkpoints"
-        if os.path.exists(checkpoints_dir):
-            try:
-                shutil.rmtree(checkpoints_dir)
-                os.makedirs(checkpoints_dir, exist_ok=True)
-                self.log("✅ Cleared model checkpoints")
-            except Exception as e:
-                self.log(f"⚠️ Error clearing checkpoints: {e}", "WARN")
+# Same image as the init-permissions service in docker-compose.yml
+HELPER_IMAGE = "busybox:1.37"
 
-        # Clear saved models
-        saved_models_dir = "models/saved_models"
-        if os.path.exists(saved_models_dir):
-            try:
-                shutil.rmtree(saved_models_dir)
-                os.makedirs(saved_models_dir, exist_ok=True)
-                self.log("✅ Cleared saved models")
-            except Exception as e:
-                self.log(f"⚠️ Error clearing saved models: {e}", "WARN")
+# Folders whose whole content is deleted
+DATA_DIRS = {
+    "label-studio-data": "Label Studio database, users and projects",
+    "s3-data": "images and annotations",
+    "models/checkpoints": "trained models and the test split",
+    "models/brush_cache": "cached brush masks",
+    "models/saved_models": "models saved by older versions",
+}
 
-        # Always clear brush cache (regenerated from annotations on next training)
-        brush_cache_dir = "models/brush_cache"
-        if os.path.exists(brush_cache_dir):
-            try:
-                shutil.rmtree(brush_cache_dir)
-                self.log("✅ Cleared brush annotation cache")
-            except Exception as e:
-                self.log(f"⚠️ Error clearing brush cache: {e}", "WARN")
-    
-    def clear_config_files(self):
-        """Clear configuration files"""
-        self.log("🧹 Clearing configuration files...")
-        
-        cleared_files = []
-        
-        # Clear local config files
-        config_patterns = [
-            "*_config.json",
-            "class_config.json",
-            "project_config.json",
-            "label_studio_config.json"
-        ]
-        
-        for pattern in config_patterns:
-            for file in Path(".").glob(pattern):
-                if file.is_file() and "model" not in str(file).lower():
-                    try:
-                        file.unlink()
-                        cleared_files.append(str(file))
-                        self.log(f"✅ Cleared config file: {file}")
-                    except Exception as e:
-                        self.log(f"⚠️ Could not clear {file}: {e}", "WARN")
-        
-        # Clear test files
-        test_files = ["test_annotation.json"]
-        for test_file in test_files:
-            if os.path.exists(test_file):
-                try:
-                    os.remove(test_file)
-                    cleared_files.append(test_file)
-                    self.log(f"✅ Cleared test file: {test_file}")
-                except Exception as e:
-                    self.log(f"⚠️ Could not clear {test_file}: {e}", "WARN")
-        
-        if not cleared_files:
-            self.log("ℹ️ No config files found to clear")
-        else:
-            self.log(f"✅ Cleared {len(cleared_files)} config files")
-        
-        return cleared_files
-    
-    def clear_debug_files(self):
-        """Clear debug and temporary files"""
-        self.log("🧹 Clearing debug files...")
-        
-        debug_patterns = [
-            "debug_*.png",
-            "debug_*.jpg", 
-            "debug_*.jpeg",
-            "temp_*",
-            "*.tmp",
-            ".cleanup_completed"
-        ]
-        
-        cleared_files = []
-        for pattern in debug_patterns:
-            for file in Path(".").glob(pattern):
-                if file.is_file():
-                    file.unlink()
-                    cleared_files.append(str(file))
-                    self.log(f"✅ Cleared debug file: {file}")
-        
-        if not cleared_files:
-            self.log("ℹ️ No debug files found to clear")
-        else:
-            self.log(f"✅ Cleared {len(cleared_files)} debug files")
-        
-        return cleared_files
-    
-    def restart_containers(self):
-        """Restart all containers"""
-        self.log("🔄 Restarting containers...")
-        
-        try:
-            if not os.path.exists('docker-compose.yml'):
-                self.log("⚠️ docker-compose.yml not found, skipping container restart", "WARN")
-                return False
-            
-            result = subprocess.run(
-                ['docker', 'compose', 'up', '-d'],
-                capture_output=True,
-                text=True,
-                timeout=120
-            )
-            
-            if result.returncode == 0:
-                self.log("✅ Containers restarted successfully")
-                
-                # Wait for services to be ready
-                self.log("⏳ Waiting for services to be ready...")
-                time.sleep(15)
-                
-                return True
-            else:
-                self.log(f"❌ Error restarting containers: {result.stderr}", "ERROR")
-                return False
-                
-        except Exception as e:
-            self.log(f"❌ Error restarting containers: {e}", "ERROR")
-            return False
-    
-    def verify_cleanup(self):
-        """Verify that cleanup was successful"""
-        self.log("🔍 Verifying cleanup...")
-        
-        issues = []
-        
-        # Check Label Studio data - verify database is empty, not just that file exists
-        if os.path.exists("label-studio-data/label_studio.sqlite3"):
-            try:
-                import sqlite3
-                conn = sqlite3.connect("label-studio-data/label_studio.sqlite3")
-                cursor = conn.cursor()
-                
-                # Check if there are any tasks or completions
-                cursor.execute("SELECT COUNT(*) FROM task")
-                task_count = cursor.fetchone()[0]
-                
-                cursor.execute("SELECT COUNT(*) FROM task_completion")
-                completion_count = cursor.fetchone()[0]
-                
-                conn.close()
-                
-                if task_count > 0 or completion_count > 0:
-                    issues.append(f"Label Studio database still contains data: {task_count} tasks, {completion_count} completions")
-                else:
-                    self.log("✅ Label Studio database is empty (as expected after container restart)")
-            except Exception as e:
-                self.log(f"⚠️ Could not verify Label Studio database: {e}", "WARN")
-        else:
-            self.log("✅ Label Studio database file not found (will be created by container)")
-        
-        # Check S3 storage data
-        s3_images = f"s3-data/buckets/{self.bucket_name}/images"
-        s3_annotations = f"s3-data/buckets/{self.bucket_name}/annotations"
-        
-        if os.path.exists(s3_images) and os.listdir(s3_images):
-            issues.append("S3 storage images still exist")
-        else:
-            self.log("✅ S3 storage images cleared")
-        
-        if os.path.exists(s3_annotations) and os.listdir(s3_annotations):
-            issues.append("S3 storage annotations still exist")
-        else:
-            self.log("✅ S3 storage annotations cleared")
-        
-        # Check for any remaining data files (skip project root and known non-data dirs)
-        excluded_dirs = {'s3-data', 'app', '.git', 'models', 'label-studio-data'}
-        data_files = []
-        for root, dirs, files in os.walk("."):
-            # Skip excluded directories in-place
-            dirs[:] = [d for d in dirs if d not in excluded_dirs]
-            if root == '.':
-                continue
-            for file in files:
-                if file.endswith(('.png', '.jpg', '.jpeg')):
-                    data_files.append(os.path.join(root, file))
-        
-        if data_files:
-            issues.append(f"Found {len(data_files)} data files outside expected locations")
-        else:
-            self.log("✅ No unexpected data files found")
-        
-        if issues:
-            self.log("❌ Cleanup verification failed:", "ERROR")
-            for issue in issues:
-                self.log(f"  - {issue}", "ERROR")
-            return False
-        else:
-            self.log("✅ Cleanup verification successful!")
-            return True
-    
-    def run_comprehensive_cleanup(self):
-        """Run the complete cleanup process"""
-        self.log("🧹 Starting Comprehensive System Cleanup")
-        self.log("=" * 60)
-        self.log("This will clear:")
-        self.log("- Docker volumes completely")
-        self.log("- Label Studio database and all data")
-        self.log("- S3 storage images and annotations")
-        self.log("- Model checkpoints and saved models")
-        self.log("- All configuration files")
-        self.log("- Debug and temporary files")
-        self.log("=" * 60)
-        
-        success = True
-        
-        # Step 1: Stop containers
-        self.stop_containers()
-        time.sleep(5)
-        
-        # Step 2: Clear Docker volumes
-        if not self.clear_docker_volumes():
-            success = False
-        
-        # Step 3: Clear Label Studio data
-        if not self.clear_labelstudio_data():
-            success = False
-        
-        # Step 4: Clear S3 storage data
-        if not self.clear_s3_data():
-            success = False
-        
-        # Step 5: Clear model data
-        self.clear_model_data()
-        
-        # Step 6: Clear config files
-        self.clear_config_files()
-        
-        # Step 7: Clear debug files
-        self.clear_debug_files()
-        
-        # Step 8: Restart containers
-        if not self.restart_containers():
-            success = False
-        
-        # Step 9: Verify cleanup
-        if not self.verify_cleanup():
-            success = False
-        
-        # Final result
-        if success:
-            self.log("🎉 Cleanup completed successfully!")
-            self.log("✅ You now have a clean slate for new projects")
-            self.log("🔄 All Docker volumes, data, configurations, and models have been reset")
-        else:
-            self.log("⚠️ Cleanup completed with some issues", "WARN")
-            self.log("Please check the logs above for any problems")
-        
-        return success
+# Empty folders a new installation starts with (same as start.sh / start.bat).
+# Label Studio must create its own subfolders, otherwise it cannot write to them.
+FRESH_DIRS = ["label-studio-data", "s3-data/buckets", "s3-data/meta", "models/checkpoints"]
+
+ENV_FILE = ".env"
+
+
+class ResetError(Exception):
+    """The reset cannot continue."""
+
+
+def run(args, timeout=180):
+    """Run a command in the project folder and return its output."""
+    try:
+        result = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    except FileNotFoundError:
+        raise ResetError(f"'{args[0]}' was not found")
+    except subprocess.TimeoutExpired:
+        raise ResetError(f"'{' '.join(args[:3])}' did not finish within {timeout} s")
+    if result.returncode != 0:
+        raise ResetError(f"'{' '.join(args[:3])}' failed:\n{result.stderr.strip()}")
+    return result.stdout
+
+
+def stop_containers():
+    """Stop and remove the containers, which also removes files stored inside them."""
+    run(["docker", "compose", "down", "--remove-orphans"])
+    if run(["docker", "compose", "ps", "--all", "--quiet"]).strip():
+        raise ResetError("some containers of this project still exist")
+
+
+def existing_data_dirs():
+    return [d for d in DATA_DIRS if (ROOT / d).is_dir()]
+
+
+def delete_data():
+    """Empty the data folders from inside a container, then remove them."""
+    dirs = existing_data_dirs()
+    if dirs:
+        command = ["docker", "run", "--rm", "--network", "none"]
+        for i, d in enumerate(dirs):
+            command += ["--mount", f"type=bind,source={ROOT / d},target=/reset/{i}"]
+        # mindepth 2 keeps the mount points themselves
+        run(command + [HELPER_IMAGE, "find", "/reset", "-mindepth", "2", "-delete"])
+        for d in dirs:
+            os.rmdir(ROOT / d)
+    (ROOT / ENV_FILE).unlink(missing_ok=True)
+
+
+def create_fresh_dirs():
+    for d in FRESH_DIRS:
+        (ROOT / d).mkdir(parents=True, exist_ok=True)
+
+
+def find_leftovers():
+    """Return everything that should have been deleted but still exists."""
+    allowed = {ROOT / d for d in FRESH_DIRS}
+    leftovers = [ENV_FILE] if (ROOT / ENV_FILE).exists() else []
+    for d in existing_data_dirs():
+        leftovers += [str(p.relative_to(ROOT)) for p in (ROOT / d).rglob("*") if p not in allowed]
+    return leftovers
+
+
+def confirm():
+    print(f"This resets the installation in {ROOT}\n")
+    print("It permanently deletes:")
+    for d in existing_data_dirs():
+        print(f"  - {d}/  ({DATA_DIRS[d]})")
+    if (ROOT / ENV_FILE).exists():
+        print(f"  - {ENV_FILE}  (passwords; start.sh creates new ones)")
+    print("  - this project's containers\n")
+    try:
+        return input("Delete all of this? (y/N): ").strip().lower() == "y"
+    except EOFError:
+        return False
+
 
 def main():
-    """Main function"""
-    print("🧹 Comprehensive System Cleanup Tool")
-    print("=" * 60)
-    print("This will completely reset your system for a clean slate.")
-    print("All project data, images, annotations, model checkpoints, and configurations will be cleared.")
-    print()
+    parser = argparse.ArgumentParser(description="Reset the platform to a fresh installation.")
+    parser.add_argument("--yes", action="store_true", help="do not ask for confirmation")
+    args = parser.parse_args()
 
-    response = input("Are you sure you want to proceed? (y/N): ")
-    if response.lower() != 'y':
-        print("❌ Cleanup cancelled")
-        return
+    if not args.yes and not confirm():
+        print("Cancelled. Nothing was deleted.")
+        return 1
 
-    # All paths below are relative to the repository root (where docker-compose.yml lives)
-    os.chdir(Path(__file__).resolve().parent.parent)
+    print("Stopping containers...")
+    try:
+        stop_containers()
+    except ResetError as e:
+        print(f"❌ Could not stop the containers: {e}\nNothing was deleted.")
+        return 1
 
-    cleanup = ImprovedComprehensiveCleanup()
-    success = cleanup.run_comprehensive_cleanup()
-    
-    if success:
-        print("\n🎉 Cleanup successful! You can now start completely fresh.")
-    else:
-        print("\n⚠️ Cleanup completed with issues. Please review the logs.")
+    print("Deleting data...")
+    try:
+        delete_data()
+        create_fresh_dirs()
+        leftovers = find_leftovers()
+    except (ResetError, OSError) as e:
+        print(f"❌ The reset is incomplete: {e}\nFix the problem and run this script again.")
+        return 1
+    if leftovers:
+        print("❌ The reset is incomplete. These still exist:")
+        for path in leftovers[:20]:
+            print(f"  - {path}")
+        return 1
+
+    print("✅ Reset complete: all project data and credentials are gone.")
+    print("Start the platform with ./start.sh (Linux / macOS) or .\\start.bat (Windows).")
+    return 0
+
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

@@ -1,37 +1,43 @@
-# 🧹 Comprehensive Cleanup Script Documentation
+# Resetting the platform to a fresh installation
 
-## Overview
+`scripts/comprehensive_cleanup.py` returns the platform to the state it was in before its first start. It is meant for testing, for example to try a new Docker image the way a new user would.
 
-`scripts/comprehensive_cleanup.py` provides a complete system reset for fresh project starts. It removes all user data, annotations, images, and model checpoints.
+> **This permanently deletes all images, annotations, trained models and passwords of the project.** To keep them, make a backup first (see [MANAGING_MULTIPLE_PROJECTS.md](../MANAGING_MULTIPLE_PROJECTS.md)).
 
 ## Usage
 
 ```bash
 python3 scripts/comprehensive_cleanup.py
+./start.sh          # Windows: .\start.bat
 ```
 
-You will be prompted to confirm before any data is deleted.
+The script lists what it will delete and asks for confirmation; `--yes` skips the question. It needs Docker to be running, but not `sudo`. It exits with code 0 only if the reset is complete.
 
-## What It Does
+## What it does
 
-### Cleanup Steps (in order)
+1. **Stops and removes the containers** (`docker compose down`). Files that exist only inside the app container, such as the class configuration and training logs, disappear with it. If this step fails, the script stops and nothing is deleted.
+2. **Deletes the data:**
 
-1. **Stop containers** — runs `docker compose down` before touching any data
-2. **Clear Docker volumes** — attempts to remove named Docker volumes (`semsegplat-full_local_version_label-studio-data`, `_s3-data`). This step is a no-op with the current bind-mount setup but is harmless.
-3. **Clear Label Studio data** — completely removes and recreates `label-studio-data/` with empty `export/`, `media/`, `backup/` subdirectories
-4. **Clear S3 storage data** — completely removes `s3-data/` (stored files and S3 metadata) and recreates empty `s3-data/buckets/` and `s3-data/meta/`; the app recreates the bucket on its next start
-5. **Clear model data** — clears `models/checkpoints/`, `models/saved_models/`, and `models/brush_cache/`
-6. **Clear config files** — removes `*_config.json`, `class_config.json`, `project_config.json`, `label_studio_config.json`, and `test_annotation.json` from the project root
-7. **Clear debug files** — removes `debug_*.png/jpg/jpeg`, `temp_*`, `*.tmp`, `.cleanup_completed`
-8. **Restart containers** — runs `docker compose up -d` and waits 15 seconds for services to be ready
-9. **Verify cleanup** — checks that Label Studio database is empty, the S3 storage image/annotation directories are empty, and no unexpected image files remain outside known locations
+   | Path | Contents |
+   |---|---|
+   | `label-studio-data/` | Label Studio database, users and projects |
+   | `s3-data/` | images and annotations |
+   | `models/checkpoints/` | trained models and the test split |
+   | `models/brush_cache/`, `models/saved_models/` | cached masks, models from older versions (if present) |
+   | `.env` | Label Studio password and storage key |
 
-### What Is Always Preserved
+3. **Creates the empty folders** a new installation starts with.
+4. **Checks the result** and lists anything that could not be deleted.
 
-- Application code (`app/`, `models/` source files)
-- Docker and compose configuration files
+It does not start the platform. `start.sh` / `start.bat` does that, so the first start is tested as well: new passwords are generated and the GPU is detected.
+
+## What is kept
+
+- The code, the compose files and the start scripts
+- Docker images. The next start uses the local copy of the app image if there is one. To test the published image, run `docker compose pull` before starting
 
 ## Notes
 
-- **True clean slate**: because `label-studio-data/` and `s3-data/` are fully removed and recreated, Label Studio and the storage service start from scratch on next startup. On Linux the storage files are owned by root, so the script may need to run with `sudo`
-- **Bind mounts**: data lives in `./label-studio-data` and `./s3-data` on the host; the Docker volume removal step (step 2) is retained for safety but has no effect with the current compose setup
+- **Why a container deletes the files:** on Linux, files written by the containers belong to root or to Label Studio's user, so your own user cannot delete them. The script uses the small BusyBox image that the platform already needs.
+- **Only this folder is reset.** Other projects in other folders are not affected.
+- **`.env` and `label-studio-data/` belong together:** Label Studio stores its password in its database at first start. Deleting only one of them leaves a login that does not work.
