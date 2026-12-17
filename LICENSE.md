@@ -2,11 +2,11 @@
 
 ## This Project
 
-This project is licensed under the **Apache License 2.0**.
+This project is licensed under the **Apache License 2.0**. Copyright 2026 Tomasz Przygodzki.
 
 Apache 2.0 is a permissive open-source license that allows you to freely use, modify, and distribute this software (including for commercial purposes) provided that you include the original copyright notice and the license text, and document any significant changes you made to the source code.
 
-Full license text: https://www.apache.org/licenses/LICENSE-2.0
+Full license text: [LICENSE](LICENSE) (also at https://www.apache.org/licenses/LICENSE-2.0). Copyright notice: [NOTICE](NOTICE).
 
 ---
 
@@ -50,4 +50,4 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 
 ### License Compatibility
 
-All Python dependencies use permissive licenses (Apache 2.0, BSD, MIT, PSF, HPND) that are fully compatible with Apache 2.0. The Docker services (Label Studio, Versity S3 Gateway) are Apache 2.0 licensed and run as isolated external services.
+All Python dependencies use permissive licenses (Apache 2.0, BSD, MIT, PSF, HPND) that are fully compatible with Apache 2.0. The Docker services run as separate, unmodified containers that are not linked into this project's code: Label Studio and the Versity S3 Gateway are Apache 2.0 licensed, and BusyBox (GPL v2) only runs a one-off `chmod` at startup. None of them affect this project's licensing.

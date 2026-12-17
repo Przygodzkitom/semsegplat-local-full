@@ -266,7 +266,7 @@ PyTorch model files (`.pth`) can execute arbitrary code when loaded. Only load c
 
 ## License
 
-MIT — see [LICENSE.md](LICENSE.md).
+Apache License 2.0 — see [LICENSE](LICENSE) for the full text and [NOTICE](NOTICE) for the copyright notice. Third-party components and their licenses are listed in [LICENSE.md](LICENSE.md).
 
 ## Acknowledgments
 
