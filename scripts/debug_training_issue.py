@@ -7,7 +7,7 @@ import os
 import sys
 import json
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # repository root
 from models.utils.s3_client import get_s3_settings, get_s3_client, iter_objects
 
 def check_s3_connection():

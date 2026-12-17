@@ -1,4 +1,14 @@
 # GPU override — use with: docker compose -f docker-compose.yml -f docker-compose.gpu.yml up
+# Requires an NVIDIA GPU, a driver supporting CUDA 12 (525 or newer) and, on
+# Linux, the NVIDIA Container Toolkit. Docker Desktop on Windows supports GPUs
+# through WSL 2. start.sh / start.bat apply this file automatically when Docker
+# can use a GPU.
 services:
   semseg-app:
-    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

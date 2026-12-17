@@ -47,10 +47,12 @@ On the first run Docker pulls all images (~5–7 GB, one time only).
 
 ### Access the applications
 
-| Application | URL | Default credentials |
+| Application | URL | Login |
 |---|---|---|
 | Streamlit | http://localhost:8501 | none |
-| Label Studio | http://localhost:8080 | admin@example.com / admin |
+| Label Studio | http://localhost:8080 | `admin@example.com` + password from `.env` |
+
+On the first run the start script creates a `.env` file next to `docker-compose.yml` with a random Label Studio password and S3 storage key, and prints the Label Studio login. The Streamlit UI also shows it on the Annotate page.
 
 ## Usage
 
@@ -97,12 +99,12 @@ Restore by extracting the archive into your `semseg-platform/` folder before run
 
 **Cause**: Trailing slash in the export storage prefix.  
 **Fix**: Change `annotations/` to `annotations` (no trailing slash) in the export storage configuration.  
-See [CRITICAL_FIX_DOCUMENTATION.md](CRITICAL_FIX_DOCUMENTATION.md) for full details.
+See [docs/CRITICAL_FIX_DOCUMENTATION.md](docs/CRITICAL_FIX_DOCUMENTATION.md) for full details.
 
 ### Label Studio Setup
 
 1. Access Label Studio at http://localhost:8080
-2. Log in with `admin@example.com` / `admin`
+2. Log in with `admin@example.com` and the `LABEL_STUDIO_PASSWORD` from `.env`
 3. Create a new project and configure storage
 
 **Export Storage Prefix**: must be `annotations` (no trailing slash)  
@@ -144,9 +146,12 @@ docker compose restart s3
 ## Documentation
 
 - [INSTALL.md](INSTALL.md) — full installation guide (start here)
-- [CRITICAL_FIX_DOCUMENTATION.md](CRITICAL_FIX_DOCUMENTATION.md) — Label Studio storage fix
-- [DOCKER_SETUP.md](DOCKER_SETUP.md) — Docker configuration details
 - [MANAGING_MULTIPLE_PROJECTS.md](MANAGING_MULTIPLE_PROJECTS.md) — running multiple projects
+- [docs/DOCKER_SETUP.md](docs/DOCKER_SETUP.md) — Docker, GPU and image build details
+- [docs/CRITICAL_FIX_DOCUMENTATION.md](docs/CRITICAL_FIX_DOCUMENTATION.md) — Label Studio storage fix
+- [docs/STORAGE_ARCHITECTURE_NOTES.md](docs/STORAGE_ARCHITECTURE_NOTES.md) — why the platform uses S3 storage
+- [docs/ANNOTATION_TYPE_SOLUTION.md](docs/ANNOTATION_TYPE_SOLUTION.md) — polygon vs brush training
+- [docs/CLEANUP_ANALYSIS.md](docs/CLEANUP_ANALYSIS.md) — full reset script
 
 ## Development
 
@@ -155,28 +160,41 @@ This section is for contributors who have cloned the repository.
 ### Repository structure
 
 ```
-semsegplat-full_local_version/
-├── app/                     # Streamlit application
-│   ├── main.py              # main interface
-│   ├── storage_manager.py   # S3 storage integration
-├── models/                  # ML models
-│   ├── training.py          # training script
-│   ├── inference.py         # evaluation
-│   ├── inferencer.py        # inference wrapper
-│   └── utils/               # utilities
-├── docker/
-│   └── Dockerfile
-├── docker-compose.yml       # CPU / auto-detect
-├── docker-compose.gpu.yml   # GPU overlay
-├── start.sh                 # Linux/macOS startup script
-└── start.bat                # Windows startup script
+semsegplat-local-full/
+├── app/                          # Streamlit application
+│   ├── main.py                   # main interface
+│   ├── storage_manager.py        # image upload/listing on S3 storage
+│   ├── image_utils.py            # image format conversion
+│   └── label_studio/
+│       └── auto_config.py        # Label Studio project + storage setup
+├── models/                       # training, inference, evaluation
+│   ├── training_service.py       # runs training in a background process
+│   ├── training_brush.py         # training for brush annotations
+│   ├── training_polygon.py       # training for polygon annotations
+│   ├── inference_single.py       # single-image inference
+│   ├── inference_batch.py        # batch evaluation against annotations
+│   ├── batch_analysis.py         # object counting / analysis
+│   └── utils/
+│       ├── s3_client.py          # shared S3 settings and client
+│       ├── brush_dataloader.py   # brush dataset
+│       ├── labelstudio_dataloader.py  # polygon dataset
+│       └── ...                   # class/annotation-type detection, GPU detection
+├── scripts/                      # maintenance helpers (full reset, training diagnostics)
+├── docs/                         # developer documentation
+├── docker/Dockerfile
+├── docker-compose.yml            # all services (CPU, GPU auto-detected at runtime)
+├── docker-compose.gpu.yml        # GPU overlay
+├── docker-compose.build.yml      # build the app image locally, mount source code
+├── start.sh / start.bat          # startup scripts
+└── requirements.txt
 ```
 
-### Local development
+### Development setup
+
+The app expects to run inside its container (it uses paths under `/app`), so develop with the build overlay. It builds the image from your checkout and mounts `app/` and `models/` into the container, so code changes are picked up when you reload the page:
 
 ```bash
-pip install -r requirements.txt
-streamlit run app/main.py
+docker compose -f docker-compose.yml -f docker-compose.build.yml up --build
 ```
 
 ### Docker development
@@ -206,18 +224,22 @@ docker compose exec semseg-app bash
 
 This platform is designed for **local use only**. If you intend to host it on a server or expose it to a network beyond your own machine, be aware of the following before doing so:
 
-### Default credentials are public
+### Credentials
 
-The default credentials for S3 storage and Label Studio are set in `docker-compose.yml` and visible in this public repository:
+`start.sh` / `start.bat` create a `.env` file on first run with a random Label Studio password and S3 secret key. Keep it private and don't change the values after the first start: Label Studio stores its admin password and the storage keys in its database (`label-studio-data/`).
+
+If you start with `docker compose up` and no `.env` exists, the public defaults from `docker-compose.yml` are used:
 
 | Service | Default username | Default password |
 |---|---|---|
 | S3 storage | `s3admin` | `s3admin-secret` |
 | Label Studio | `admin@example.com` | `admin` |
 
-Anyone who has read this repository knows these values. Before exposing the platform to a network, change all credentials to strong unique values. The S3 credentials can be set without editing `docker-compose.yml` by creating a `.env` file next to it:
+Anyone who has read this repository knows these values. Always use a `.env` with your own values before exposing the platform to a network. Also note that the Streamlit UI displays the Label Studio password, so Streamlit must never be reachable by others:
 
 ```
+LABEL_STUDIO_USERNAME=admin@example.com
+LABEL_STUDIO_PASSWORD=<your password>
 S3_ACCESS_KEY=<your access key>
 S3_SECRET_KEY=<your secret key>
 ```

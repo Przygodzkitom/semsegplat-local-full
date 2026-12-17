@@ -56,7 +56,7 @@ All three options add complexity that the S3 storage absorbs invisibly.
 
 The platform originally used MinIO. The MinIO community edition stopped being maintained as an open-source project, so the storage service was replaced with the [Versity S3 Gateway](https://github.com/versity/versitygw) (Apache 2.0) using its POSIX backend.
 
-Nothing in the code depends on a particular S3 server. All access goes through boto3 using the S3 API. Label Studio uses its built-in S3 storage, so any S3-compatible server works. The connection settings live in one place, [models/utils/s3_client.py](models/utils/s3_client.py), and are configured via `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET`.
+Nothing in the code depends on a particular S3 server. All access goes through boto3 using the S3 API. Label Studio uses its built-in S3 storage, so any S3-compatible server works. The connection settings live in one place, [models/utils/s3_client.py](../models/utils/s3_client.py), and are configured via `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY` and `S3_BUCKET`.
 
 Why the Versity S3 Gateway:
 

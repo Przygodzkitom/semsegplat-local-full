@@ -1,41 +1,31 @@
-FROM python:3.10-slim
-WORKDIR /app
-ENV DEBIAN_FRONTEND=noninteractive
-ENV PYTHONPATH=/app
+FROM python:3.12-slim
 
-# Install system dependencies
-RUN apt-get update && apt-get install -y \
-    python3-pip \
-    python3-dev \
-    build-essential \
-    wget \
-    git \
-    libglib2.0-0 \
-    libsm6 \
-    libxext6 \
-    libxrender-dev \
-    libgl1 \
-    curl \
+WORKDIR /app
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONPATH=/app \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# Runtime libraries only: every Python dependency installs from prebuilt wheels.
+# libglib2.0-0 is needed by OpenCV; curl is handy for health checks and debugging.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libglib2.0-0 \
+        curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Upgrade pip
-RUN python3 -m pip install --upgrade pip setuptools wheel
+# PyTorch built with CUDA 12.6. It uses an NVIDIA GPU when the container is
+# started with one (docker-compose.gpu.yml) and falls back to CPU otherwise.
+# GPU use needs an NVIDIA driver supporting CUDA 12 (version 525 or newer).
+# Versions must match requirements.txt.
+ARG TORCH_INDEX_URL=https://download.pytorch.org/whl/cu126
+RUN pip install "torch==2.14.1" "torchvision==0.29.1" --index-url "${TORCH_INDEX_URL}"
 
 COPY requirements.txt .
-
-# Install PyTorch with CUDA support (will fall back to CPU if no GPU)
-# This allows runtime detection of GPU availability
-RUN pip3 install --no-cache-dir torch>=2.1.0 torchvision>=0.16.0 --index-url https://download.pytorch.org/whl/cu118
-
-# Then install packages from requirements.txt to ensure version compatibility
-RUN pip3 install --no-cache-dir -r requirements.txt
-
-# Clean up pip cache
-RUN pip3 cache purge
+RUN pip install -r requirements.txt
 
 COPY . .
-RUN rm -rf .streamlit
 EXPOSE 8501
 
-# The app will automatically detect GPU at runtime using the gpu_detector module
-ENTRYPOINT ["streamlit", "run", "app/main.py", "--server.port=8501", "--server.address=0.0.0.0"] 
+# GPU availability is detected at runtime (models/utils/gpu_detector.py).
+ENTRYPOINT ["streamlit", "run", "app/main.py", "--server.port=8501", "--server.address=0.0.0.0", "--browser.gatherUsageStats=false"]

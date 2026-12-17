@@ -1,0 +1,28 @@
+# Keep user data, secrets and repository metadata out of the image build context.
+.git
+.gitignore
+.env
+.env.*
+.vscode
+.idea
+
+# Runtime data (bind-mounted at run time, never baked into the image)
+s3-data
+minio-data
+label-studio-data
+models/checkpoints
+models/brush_cache
+models/saved_models
+
+# Python caches
+**/__pycache__
+**/*.pyc
+
+# Not needed inside the image
+docs
+scripts
+*.md
+!README.md
+docker-compose*.yml
+start.sh
+start.bat

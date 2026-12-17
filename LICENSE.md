@@ -18,6 +18,7 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 |-----------|---------|---------|-------|
 | [Label Studio](https://github.com/HumanSignal/label-studio) | 1.20.0 | Apache 2.0 | Annotation platform, run as a Docker service |
 | [Versity S3 Gateway](https://github.com/versity/versitygw) | v1.12.0 | Apache 2.0 | S3-compatible object storage, run as a Docker service |
+| [BusyBox](https://busybox.net/) | 1.37 | GPL v2 | Used unmodified as a one-off container to set folder permissions |
 
 **Note on the storage service:** The Versity S3 Gateway is used as an external service via Docker — its code is neither linked into nor distributed with this project. Interaction with it is performed through the `boto3`/`botocore` libraries (Apache 2.0).
 
@@ -31,14 +32,14 @@ Full license text: https://www.apache.org/licenses/LICENSE-2.0
 | [label-studio-sdk](https://github.com/HumanSignal/label-studio-sdk) | Apache 2.0 | Label Studio Python client |
 | [boto3](https://github.com/boto/boto3) | Apache 2.0 | S3 client |
 | [botocore](https://github.com/boto/botocore) | Apache 2.0 | Core AWS client library |
-| [google-cloud-storage](https://github.com/googleapis/python-storage) | Apache 2.0 | Google Cloud Storage client |
 | [requests](https://github.com/psf/requests) | Apache 2.0 | HTTP library |
 | [opencv-python-headless](https://github.com/opencv/opencv-python) | Apache 2.0 | Computer vision library |
 | [PyTorch](https://github.com/pytorch/pytorch) | BSD 3-Clause | Deep learning framework |
 | [torchvision](https://github.com/pytorch/vision) | BSD 3-Clause | Computer vision utilities for PyTorch |
 | [numpy](https://github.com/numpy/numpy) | BSD 3-Clause | Numerical computing |
+| [scipy](https://github.com/scipy/scipy) | BSD 3-Clause | Scientific computing (object analysis) |
+| [pandas](https://github.com/pandas-dev/pandas) | BSD 3-Clause | Tabular results and CSV export |
 | [psutil](https://github.com/giampaolo/psutil) | BSD 3-Clause | System and process utilities |
-| [python-dotenv](https://github.com/theskumar/python-dotenv) | BSD 3-Clause | Environment variable management |
 | [Pillow](https://github.com/python-pillow/Pillow) | HPND | Image processing (MIT/BSD-compatible) |
 | [matplotlib](https://github.com/matplotlib/matplotlib) | PSF / BSD-compatible | Plotting and visualization |
 | [albumentations](https://github.com/albumentations-team/albumentations) | MIT | Image augmentation |

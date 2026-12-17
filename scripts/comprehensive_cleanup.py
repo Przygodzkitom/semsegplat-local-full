@@ -399,6 +399,9 @@ def main():
         print("❌ Cleanup cancelled")
         return
 
+    # All paths below are relative to the repository root (where docker-compose.yml lives)
+    os.chdir(Path(__file__).resolve().parent.parent)
+
     cleanup = ImprovedComprehensiveCleanup()
     success = cleanup.run_comprehensive_cleanup()
     

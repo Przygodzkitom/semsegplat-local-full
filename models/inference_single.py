@@ -361,11 +361,11 @@ class Inferencer(BaseSegmentation):
         overlayed_pred, overlayed_gt = self.create_visualization(image, pred_masks, gt_mask)
         
         # Display results
-        st.image(image, caption="Original Image", use_column_width=True)
-        st.image(overlayed_pred, caption="Overlayed Prediction", use_column_width=True)
+        st.image(image, caption="Original Image", width="stretch")
+        st.image(overlayed_pred, caption="Overlayed Prediction", width="stretch")
         
         if overlayed_gt is not None:
-            st.image(overlayed_gt, caption="GT Mask Overlay", use_column_width=True)
+            st.image(overlayed_gt, caption="GT Mask Overlay", width="stretch")
         
         st.success("Inference complete!")
         

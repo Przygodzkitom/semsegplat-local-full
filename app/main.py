@@ -10,15 +10,11 @@ import time
 import threading
 from pathlib import Path
 
-print("=" * 80)
-print(" MAIN.PY LOADED - DEBUG VERSION 2024")
-print("=" * 80)
 from models.config import ModelConfig
 from models.inference_single import Inferencer
 from models.utils.gpu_detector import detect_gpu, print_device_info
 from app.storage_manager import get_storage_manager
 from models.utils.s3_client import get_s3_client, get_bucket_name, iter_objects
-from app.label_studio.config import create_label_studio_project, sync_images_to_label_studio, get_project_images, push_images_to_label_studio
 from app.image_utils import process_uploaded_images, get_supported_formats, format_file_size, estimate_conversion_time, convert_to_png, detect_image_format
 from models.batch_analysis import analyze_single_image, create_analysis_overlay, aggregate_batch_results
 
@@ -137,6 +133,19 @@ st.divider()
 
 
 
+def show_label_studio_login():
+    """Tell the user how to sign in to Label Studio (credentials come from .env via docker-compose)."""
+    username = os.getenv("LABEL_STUDIO_USERNAME", "admin@example.com")
+    password = os.getenv("LABEL_STUDIO_PASSWORD", "admin")
+    st.info(
+        "**Label Studio login** — when prompted, sign in with:\n\n"
+        f"- **Email:** `{username}`\n"
+        f"- **Password:** `{password}`\n\n"
+        "You only need to do this once per browser session. "
+        "The password is also stored in the `.env` file next to `docker-compose.yml`."
+    )
+
+
 def _upload_worker(raw_files, image_prefix, progress):
     """Background thread: convert images to PNG and upload to S3 storage.
     Updates the shared progress dict — no Streamlit calls allowed here."""
@@ -191,7 +200,8 @@ def _upload_worker(raw_files, image_prefix, progress):
     try:
         ls_id = progress.get('ls_project_id')
         if progress['uploaded'] and ls_id:
-            push_images_to_label_studio(ls_id, progress['uploaded'])
+            from app.label_studio.auto_config import LabelStudioAutoConfig
+            LabelStudioAutoConfig().push_tasks(ls_id, progress['uploaded'])
     except Exception:
         pass
 
@@ -284,7 +294,7 @@ def main():
         }
 
         for step, label in steps.items():
-            if st.button(label, use_container_width=True):
+            if st.button(label, width="stretch"):
                 st.session_state.current_step = step
 
     # Main content area
@@ -305,7 +315,7 @@ def main():
             st.info(f"Uploading images in background… {done} / {total} done")
             st.progress(done / total if total > 0 else 0)
             time.sleep(1)
-            st.experimental_rerun()
+            st.rerun()
 
         elif progress.get('complete') is True:
             st.success(f"All {progress.get('total', 0)} images uploaded successfully.")
@@ -314,7 +324,7 @@ def main():
                     st.warning(err)
             if st.button("Upload more images"):
                 st.session_state.upload_progress = {}
-                st.experimental_rerun()
+                st.rerun()
 
         elif progress.get('complete') is False:
             st.error(f"Upload finished with {len(progress.get('errors', []))} error(s).")
@@ -322,7 +332,7 @@ def main():
                 st.write(f"• {err}")
             if st.button("Retry / upload new images"):
                 st.session_state.upload_progress = {}
-                st.experimental_rerun()
+                st.rerun()
 
         else:
             # Idle — show file uploader
@@ -375,7 +385,7 @@ def main():
                     daemon=True,
                 )
                 t.start()
-                st.experimental_rerun()
+                st.rerun()
 
     elif st.session_state.current_step == "annotate":
         st.markdown("<h1 style='text-align: center;'>ANNOTATE IMAGES</h1>", unsafe_allow_html=True)
@@ -385,12 +395,7 @@ def main():
             project_id = st.session_state.label_studio_project_id
             project_name = st.session_state.get('label_studio_project_name', 'Unknown')
             
-            st.info(
-                "**Label Studio login** — when prompted, sign in with:\n\n"
-                "- **Email:** `admin@example.com`\n"
-                "- **Password:** `admin`\n\n"
-                "You only need to do this once per browser session."
-            )
+            show_label_studio_login()
             st.markdown(
                 f'<a href="http://localhost:8080/projects/{project_id}/data" target="_blank">'
                 '<button style="background-color:#FF4B4B;color:white;border:none;padding:0.5em 1em;'
@@ -481,7 +486,7 @@ def main():
             st.info("Images are still uploading in the background. Please wait until the upload completes before setting up Label Studio.")
         elif _upload_failed:
             st.warning("Some images failed to upload. Please go back to Upload Images and resolve the errors before setting up Label Studio.")
-        if st.button("Setup Label Studio Project", type="primary", use_container_width=True, disabled=uploads_blocked):
+        if st.button("Setup Label Studio Project", type="primary", width="stretch", disabled=uploads_blocked):
             class_names = [c["name"] for c in st.session_state.ls_classes if c["name"].strip()]
             class_colors = [c["color"] for c in st.session_state.ls_classes if c["name"].strip()]
 
@@ -527,12 +532,7 @@ def main():
                             st.warning(f"Could not save class config: {e}")
 
                         st.success(f"Project setup complete! Project ID: {project_id}")
-                        st.info(
-                            "**Label Studio login** — when prompted, sign in with:\n\n"
-                            "- **Email:** `admin@example.com`\n"
-                            "- **Password:** `admin`\n\n"
-                            "You only need to do this once per browser session."
-                        )
+                        show_label_studio_login()
                         st.markdown(
                             f'<a href="http://localhost:8080/projects/{project_id}/data" target="_blank">'
                             '<button style="background-color:#FF4B4B;color:white;border:none;padding:0.5em 1em;'
@@ -612,7 +612,7 @@ def main():
         </style>
         <span id="detect-btn-anchor"></span>
         """, unsafe_allow_html=True)
-        if st.button(" Detect Annotation Type & Classes", use_container_width=True):
+        if st.button(" Detect Annotation Type & Classes", width="stretch"):
             with st.spinner("Detecting annotation type and classes..."):
                 try:
                     # Import annotation type detector
@@ -724,10 +724,10 @@ def main():
             <span id="start-training-btn-anchor"></span>
             """, unsafe_allow_html=True)
             if 'class_config' not in st.session_state:
-                if st.button(" Start Training", disabled=True, use_container_width=True):
+                if st.button(" Start Training", disabled=True, width="stretch"):
                     pass
             else:
-                if st.button(" Start Training", use_container_width=True):
+                if st.button(" Start Training", width="stretch"):
                     success, message = training_service.start_training(num_epochs=num_epochs)
                     if success:
                         st.session_state.training_running = True
@@ -740,7 +740,7 @@ def main():
                         except FileNotFoundError:
                             pass
                         st.success(message)
-                        st.experimental_rerun()
+                        st.rerun()
                     else:
                         st.error(f"Failed to start training: {message}")
 
@@ -750,7 +750,7 @@ def main():
                 if success:
                     st.session_state.training_running = False
                     st.success(message)
-                    st.experimental_rerun()
+                    st.rerun()
                 else:
                     st.error(f"Failed to stop training: {message}")
         
@@ -760,7 +760,7 @@ def main():
             
             # Manual refresh button
             if st.button(" Refresh Status"):
-                st.experimental_rerun()
+                st.rerun()
             
             # Get current status from training service
             status = training_service.get_status()
@@ -835,7 +835,7 @@ def main():
             
             # Auto-refresh every 5 seconds (increased from 3)
             time.sleep(5)
-            st.experimental_rerun()
+            st.rerun()
         
         else:
             # Show completion message or start button
@@ -1032,7 +1032,7 @@ def main():
         </style>
         <span id="batch-eval-btn-anchor"></span>
         """, unsafe_allow_html=True)
-        if st.button(" Run Batch Evaluation on Label Studio Data", use_container_width=True):
+        if st.button(" Run Batch Evaluation on Label Studio Data", width="stretch"):
                 with st.spinner("Running batch evaluation on Label Studio annotations..."):
                     try:
                         from models.inference_batch import batch_evaluate_from_labelstudio_db
@@ -1126,7 +1126,7 @@ def main():
                 pred_masks = inferencer.predict(image)
                 image_rgb = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
                 overlayed_pred, _ = inferencer.create_visualization(image_rgb, pred_masks)
-                st.image(overlayed_pred, caption="Predicted Mask", use_column_width=True)
+                st.image(overlayed_pred, caption="Predicted Mask", width="stretch")
 
     elif st.session_state.current_step == "batch_analysis":
         st.markdown("<h1 style='text-align: center;'>BATCH ANALYSIS</h1>", unsafe_allow_html=True)
@@ -1331,7 +1331,7 @@ def main():
 
             import pandas as pd
             summary_df = aggregate_batch_results(all_results, filenames)
-            st.dataframe(summary_df, use_container_width=True)
+            st.dataframe(summary_df, width="stretch")
 
             # CSV Export
             csv_data = summary_df.to_csv(index=False)
@@ -1358,7 +1358,7 @@ def main():
                 overlay = all_overlays[img_idx]
 
                 st.image(overlay, caption=f"Analysis: {selected_image}",
-                         use_column_width=True)
+                         width="stretch")
 
                 for class_name, class_data in result['classes'].items():
                     with st.expander(
@@ -1383,7 +1383,7 @@ def main():
                                 }
                                 for o in class_data['objects']
                             ])
-                            st.dataframe(obj_df, use_container_width=True)
+                            st.dataframe(obj_df, width="stretch")
 
 if __name__ == "__main__":
 

@@ -36,7 +36,6 @@ print("🔍 BRUSH TRAINING SCRIPT - ENVIRONMENT VARIABLES DEBUG:")
 print("=" * 60)
 print(f"BUCKET_NAME env var: '{os.getenv('BUCKET_NAME', 'NOT SET')}'")
 print(f"ANNOTATION_PREFIX env var: '{os.getenv('ANNOTATION_PREFIX', 'NOT SET')}'")
-print(f"GCS_BUCKET_NAME env var: '{os.getenv('GCS_BUCKET_NAME', 'NOT SET')}'")
 print("=" * 60)
 
 # 🔍 GPU Detection and Configuration
@@ -168,20 +167,20 @@ def load_class_configuration():
     # Default fallback
     return ["Background"]
 
-# --- 1. GCS Configuration ---
-BUCKET_NAME = os.getenv('BUCKET_NAME', 'segmentation-platform')  # Your GCS bucket name
-IMG_PREFIX = "images/"  # Prefix for images in GCS
-ANNOTATION_PREFIX = os.getenv('ANNOTATION_PREFIX', 'masks/')  # Prefix for annotations in GCS
+# --- 1. Storage Configuration ---
+BUCKET_NAME = os.getenv('BUCKET_NAME', 'segmentation-platform')
+IMG_PREFIX = "images/"  # Prefix for images in the bucket
+ANNOTATION_PREFIX = os.getenv('ANNOTATION_PREFIX', 'masks/')  # Prefix for annotations in the bucket
 
-# 🔍 DEBUG: Show GCS Configuration
+# 🔍 DEBUG: Show storage configuration
 print("=" * 60)
-print("🔍 BRUSH TRAINING - GCS CONFIGURATION DEBUG INFO:")
+print("🔍 BRUSH TRAINING - STORAGE CONFIGURATION DEBUG INFO:")
 print("=" * 60)
 print(f"📦 BUCKET_NAME: '{BUCKET_NAME}'")
 print(f"🖼️  IMG_PREFIX: '{IMG_PREFIX}'")
 print(f"🎯 ANNOTATION_PREFIX: '{ANNOTATION_PREFIX}'")
-print(f"🔗 Full annotation path: gs://{BUCKET_NAME}/{ANNOTATION_PREFIX}")
-print(f"🖼️  Full image path: gs://{BUCKET_NAME}/{IMG_PREFIX}")
+print(f"🔗 Full annotation path: s3://{BUCKET_NAME}/{ANNOTATION_PREFIX}")
+print(f"🖼️  Full image path: s3://{BUCKET_NAME}/{IMG_PREFIX}")
 print("=" * 60)
 
 # --- 2. Load Class Configuration ---
@@ -203,8 +202,8 @@ transform = A.Compose([
 ], is_check_shapes=False)  # Disable shape checking to prevent issues
 
 # --- 4. Dataset and Dataloader ---
-print("🔗 Connecting to GCS and loading dataset for BRUSH annotations...")
-update_progress(0, 100, "initializing", "Connecting to GCS and loading dataset for BRUSH annotations...")
+print("🔗 Connecting to storage and loading dataset for BRUSH annotations...")
+update_progress(0, 100, "initializing", "Connecting to storage and loading dataset for BRUSH annotations...")
 print(f"Initial memory usage: {get_memory_usage():.1f} MB")
 
 # 🔍 DEBUG: Show dataset configuration

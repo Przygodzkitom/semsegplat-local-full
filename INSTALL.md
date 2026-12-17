@@ -23,7 +23,7 @@ All data (images, annotations, trained models) is stored in folders on your mach
 - 8 GB RAM minimum (16 GB recommended for training)
 - 15 GB free disk space (images + Docker layers)
 - Internet connection for the initial image download (~5–7 GB total, one time only)
-- NVIDIA GPU with CUDA support — optional, CPU-only works but training is slower
+- NVIDIA GPU (GTX 900 series or newer, up to RTX 40-series; RTX 50-series needs a custom build, see docs/DOCKER_SETUP.md) with a driver supporting CUDA 12 (driver 525 or newer) — optional, CPU-only works but training is slower
 
 ---
 
@@ -130,7 +130,7 @@ Alternatively, download all four files manually from the repository releases pag
 
 On the first run Docker pulls all three images from the registry. This is a one-time download of roughly 5–7 GB and may take 10–20 minutes depending on your connection speed.
 
-The startup scripts create the required data directories automatically, detect whether you have an NVIDIA GPU, and launch the correct compose configuration.
+The startup scripts create the required data directories, create a `.env` file with random credentials on the first run, check whether Docker can use an NVIDIA GPU, and launch the correct compose configuration.
 
 > **Before running:** Make sure Docker is running. On Windows and macOS, open Docker Desktop and wait for the whale icon in the taskbar/menu bar to stop animating. On Linux, verify with `docker ps` — if it errors, run `sudo systemctl start docker`.
 
@@ -148,7 +148,7 @@ The startup scripts create the required data directories automatically, detect w
 
 > **Note:** In PowerShell you must prefix with `.\`. Running `start.bat` alone invokes the Windows `start` command instead of the script.
 
-The script prints which configuration it selected (GPU or CPU) and starts the containers in the foreground so you can watch the log output directly. After the first run you can also use it for daily restarts — it is safe to run repeatedly.
+The script prints your Label Studio login and which configuration it selected (GPU or CPU), and starts the containers in the foreground so you can watch the log output directly. After the first run you can also use it for daily restarts — it is safe to run repeatedly.
 
 **What the scripts create for you:**
 
@@ -157,6 +157,7 @@ semseg-platform/
 ├── docker-compose.yml
 ├── docker-compose.gpu.yml
 ├── start.sh  /  start.bat
+├── .env                     ← your credentials (created on first run, keep private)
 ├── s3-data/                 ← S3 storage: images and annotations as plain files
 ├── label-studio-data/       ← Label Studio database and projects
 └── models/
@@ -167,7 +168,7 @@ The application source code lives inside the image. Only the `checkpoints/` subf
 
 ### Manual start (without the scripts)
 
-If you prefer not to use the scripts, create the data directories yourself and run compose directly:
+If you prefer not to use the scripts, create the data directories yourself and run compose directly. Without a `.env` file the public default credentials are used (see the README's security section), so consider creating one first with your own values for `LABEL_STUDIO_PASSWORD` and `S3_SECRET_KEY`:
 
 ```bash
 # Linux / macOS
@@ -196,10 +197,10 @@ Wait until you see Label Studio print something like `Starting web server...` an
 
 ## Step 5 — Open the applications
 
-| Application | URL | Default credentials |
+| Application | URL | Login |
 |---|---|---|
 | Streamlit (main UI) | http://localhost:8501 | none |
-| Label Studio | http://localhost:8080 | admin@example.com / admin |
+| Label Studio | http://localhost:8080 | `admin@example.com` + `LABEL_STUDIO_PASSWORD` from `.env` (`admin` if you started without a `.env`) |
 
 On the very first start Label Studio initialises its database, which can take an extra 30–60 seconds. If http://localhost:8080 shows a loading screen, wait a moment and refresh.
 
@@ -300,9 +301,9 @@ docker run --rm --gpus all nvidia/cuda:12.1.0-base-ubuntu22.04 nvidia-smi
 
 If that fails, revisit Step 2. If you used the GPU compose file but see `No GPU detected` in logs, the toolkit may need a Docker daemon restart (`sudo systemctl restart docker`).
 
-**"no nvidia runtime" error**
+**`could not select device driver "nvidia"` error**
 
-You ran the GPU compose command on a machine without the NVIDIA Container Toolkit. Switch to the CPU command:
+You ran the GPU compose command on a machine where Docker cannot use an NVIDIA GPU (no GPU, or the NVIDIA Container Toolkit is missing). Switch to the CPU command, or use the start script, which checks this for you:
 
 ```bash
 docker compose up -d
@@ -314,7 +315,7 @@ The app detects GPU availability at runtime and falls back to CPU automatically.
 
 This happens on Linux when running Docker Engine directly (without Docker Desktop). The `label-studio-data/` directory on the host is owned by your user, but inside the container Label Studio runs as UID 1001 and cannot write to it.
 
-If you used `start.sh` to launch the platform, re-run it — the script now sets the correct permissions automatically. If you created the directory manually or the error persists, fix it once with:
+The compose file now fixes this automatically with a short-lived `init-permissions` service that runs before Label Studio starts. If the error still appears, fix it once with:
 
 ```bash
 chmod a+rwX label-studio-data

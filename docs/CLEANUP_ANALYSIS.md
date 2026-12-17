@@ -2,12 +2,12 @@
 
 ## Overview
 
-`comprehensive_cleanup.py` provides a complete system reset for fresh project starts. It removes all user data, annotations, images, and model checpoints.
+`scripts/comprehensive_cleanup.py` provides a complete system reset for fresh project starts. It removes all user data, annotations, images, and model checpoints.
 
 ## Usage
 
 ```bash
-python3 comprehensive_cleanup.py
+python3 scripts/comprehensive_cleanup.py
 ```
 
 You will be prompted to confirm before any data is deleted.

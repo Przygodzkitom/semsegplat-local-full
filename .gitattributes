@@ -1,0 +1,7 @@
+# Windows batch files must keep CRLF line endings: cmd.exe misparses LF-only
+# batch files. -text stores them byte-for-byte, so raw downloads from GitHub
+# (used in the README install steps) also get CRLF.
+*.bat -text
+
+# Shell scripts must keep LF line endings.
+*.sh text eol=lf
