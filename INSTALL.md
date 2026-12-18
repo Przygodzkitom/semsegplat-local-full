@@ -241,12 +241,14 @@ docker compose start semseg-app
 
 ## Updating to a newer version
 
-Pull the latest images and recreate the containers:
+Each release pins its app image to a dated tag (for example `ghcr.io/przygodzkitom/semseg-app:2026.12.18`) in `docker-compose.yml`. To update, get the new `docker-compose.yml` (and start scripts) from the new release, then pull its images and recreate the containers:
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
+
+The previous app image stays on disk under its own tag. Remove it with `docker rmi ghcr.io/przygodzkitom/semseg-app:<old-date>` once you no longer need it.
 
 Your data in `s3-data/`, `label-studio-data/`, and `models/` is untouched.
 

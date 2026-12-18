@@ -81,12 +81,16 @@ docker build -f docker/Dockerfile -t semseg-app:latest .
 - All direct dependencies are pinned in `requirements.txt`. Upgrade them together and re-test.
 - `.dockerignore` keeps user data (`s3-data/`, `label-studio-data/`, checkpoints), `.env` and `.git` out of the image.
 
-To publish a new image for users who run the pre-built version:
+To publish a new image for users who run the pre-built version, tag it with the release date and push it:
 
 ```bash
+docker tag semseg-app:latest ghcr.io/przygodzkitom/semseg-app:YYYY.MM.DD
+docker push ghcr.io/przygodzkitom/semseg-app:YYYY.MM.DD
 docker tag semseg-app:latest ghcr.io/przygodzkitom/semseg-app:latest
 docker push ghcr.io/przygodzkitom/semseg-app:latest
 ```
+
+`docker-compose.yml` names the dated tag, not `latest`, so every installation runs exactly the image its compose file was written for. A new release must therefore also update the `image:` line of the `semseg-app` service to the new date. Because each release has its own name, loading a new image never replaces an older one that existing containers still use.
 
 ## Performance expectations
 

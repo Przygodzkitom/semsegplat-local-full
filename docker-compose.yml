@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   semseg-app:
-    image: ghcr.io/przygodzkitom/semseg-app:latest
+    image: ghcr.io/przygodzkitom/semseg-app:2026.12.18
     ports:
       - "127.0.0.1:8501:8501"
     environment:
