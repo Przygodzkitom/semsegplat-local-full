@@ -93,7 +93,7 @@ def get_optimal_model_config(gpu_config):
         # Use ResNet50 for CPU training (faster)
         return {
             'encoder': 'resnet50',
-            'encoder_weights': None,
+            'encoder_weights': 'imagenet',
             'use_checkpoint': False
         }
 

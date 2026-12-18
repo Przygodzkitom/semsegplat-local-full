@@ -24,6 +24,13 @@ RUN pip install "torch==2.14.1" "torchvision==0.29.1" --index-url "${TORCH_INDEX
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
+# Pretrained ImageNet encoder weights (ResNet50 and ResNet101, ~270 MB) are
+# downloaded from Hugging Face at build time, so training and inference never
+# need internet access. segmentation-models-pytorch pins each download to an
+# exact revision, so these cached files are used without contacting the Hub.
+ENV HF_HOME=/opt/huggingface
+RUN python -c "import segmentation_models_pytorch as smp; [smp.Unet(e, encoder_weights='imagenet') for e in ('resnet50', 'resnet101')]"
+
 COPY . .
 EXPOSE 8501
 
