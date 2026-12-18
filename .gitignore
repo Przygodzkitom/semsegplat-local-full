@@ -151,6 +151,7 @@ s3-data/
 # Model checkpoints and saved models
 models/checkpoints/*.pth
 models/checkpoints/*_config.json
+models/checkpoints/test_split.json
 models/saved_models/
 
 # Training logs and temporary files
